@@ -38,6 +38,8 @@ class Recorder extends EventEmitter {
     await this.ctx.exposeBinding('__langkahControl', (_src, c) => this._onControl(c));
     await this.ctx.addInitScript(INJECT);
     this.ctx.on('page', (p) => this._attach(p));
+    // Tanpa listener, Playwright otomatis menjawab "Batal". Dibiarkan terbuka supaya pengguna yang menjawab.
+    this.ctx.on('dialog', () => {});
     this.ctx.on('close', () => {
       const wasActive = !!this.ctx;
       this.ctx = null;

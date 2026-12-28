@@ -189,6 +189,18 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   const page = ctx.pages()[0] || (await ctx.newPage());
   const warnings = [];
   const sudahMasuk = new Set();
+  // Dialog bawaan browser. Mode aman menjawab "Batal", sama seperti tombolnya tidak ditekan.
+  let kini = { i: 0, step: null };
+  ctx.on('dialog', async (d) => {
+    const jenis = d.type();
+    try {
+      if (jenis === 'beforeunload' || jenis === 'alert' || !safeMode) { await d.accept(jenis === 'prompt' ? d.defaultValue() : undefined); return; }
+      await d.dismiss();
+      const pesan = d.message().slice(0, 80);
+      warnings.push({ step: kini.i + 1, note: `Dialog “${pesan}” dijawab Batal karena mode aman.` });
+      if (kini.step) dangerSkipped.push({ step: kini.i + 1, id: kini.step.id, label: `${kini.step.label} (dialog “${pesan}”)` });
+    } catch (_) {}
+  });
 
   try {
     if (!steps.length || steps[0].type !== 'navigate') {
@@ -207,6 +219,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
         }
       }
       if (sudahMasuk.has(step.id)) continue;
+      kini = { i, step };
       onProgress({ index: i, total: steps.length, label: step.label, type: step.type });
       const file = path.join(dir, `s${step.id}-${Date.now()}.png`);
       let fctx = null;

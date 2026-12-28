@@ -275,6 +275,45 @@ tes(14, 'replay login tetap jalan walau sesi login perekam masih ada', async () 
   } finally { await s.close(); }
 });
 
+// ---------------------------------------------------------------- 15
+const { Recorder } = require('../src/main/recorder');
+const KONFIRMASI = '<button id="a" onclick="if(confirm(\'Yakin?\')){hit(\'ya\');n.hidden=false}else hit(\'batal\')">Lihat</button><button id="n" hidden>Cari</button>';
+tes(15, 'dialog confirm() saat merekam menunggu jawaban pengguna', async () => {
+  const s = await server({ '/': KONFIRMASI });
+  const rec = new Recorder({ db, profileDir: path.join(dir, 'profil-dialog'), launchExtra });
+  try {
+    await rec.start({ recordingId: db.createRecording(bagian(), s.url), startUrl: s.url + '/', headless: true });
+    const page = rec.ctx.pages()[0];
+    const cdp = await rec.ctx.newCDPSession(page); await cdp.send('Page.enable');
+    let terbuka = false; cdp.on('Page.javascriptDialogOpening', () => (terbuka = true));
+    const klik = page.click('#a').catch(() => {});
+    await new Promise((r) => setTimeout(r, 1500));
+    ok(terbuka, 'dialog harus muncul'); same(s.hits, [], 'dialog dijawab sendiri oleh aplikasi');
+    await cdp.send('Page.handleJavaScriptDialog', { accept: true });
+    await klik; await page.waitForTimeout(300);
+    same(s.hits, ['ya'], 'jawaban pengguna');
+  } finally { await rec.stop(); await s.close(); }
+});
+tes(15, 'replay mode aman menjawab Batal dan melaporkannya', async () => {
+  const s = await server({ '/': KONFIRMASI });
+  try {
+    const steps = [L.buka(s.url + '/'), L.klik('a', 'Lihat'), L.klik('n', 'Cari')];
+    const r = rekaman(s.url + '/', steps); const rp = await putar(r);
+    same(s.hits.filter((x, i, a) => a.indexOf(x) === i), ['batal'], 'jawaban mode aman');
+    ok(rp.ok && r.langkah(2).status === 'dilewati', 'langkah sesudahnya bergantung pada dialog: ' + r.langkah(2).status);
+    ok(rp.warnings.some((w) => /Yakin\?/.test(w.note)), 'dialog harus dilaporkan');
+  } finally { await s.close(); }
+});
+
+// ---------------------------------------------------------------- 16
+tes(16, 'daftar isi PDF benar-benar hilang kalau dimatikan', () => {
+  const { buildPdfHtml } = require('../src/main/export-html');
+  const buku = db.createBook('Daftar isi'); db.addNode(buku, null, 1, 'Pembuka');
+  const o = { db, bookId: buku, scope: { type: 'all' }, userName: 'x' };
+  ok(/DAFTAR ISI/.test(buildPdfHtml({ ...o, toc: true }).html), 'seharusnya ada');
+  ok(!/DAFTAR ISI/.test(buildPdfHtml({ ...o, toc: false }).html), 'daftar isi masih tercetak');
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

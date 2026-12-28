@@ -509,21 +509,21 @@ async function askPlan(recordings) {
   return true;
 }
 
-// Kata sandi untuk replay ditanya per nama kolom (kolom bernama sama cukup sekali)
+// Kata sandi untuk replay ditanya per akun (akun yang sama cukup sekali, walau dipakai di banyak bagian)
 async function askSecrets(recordingIds) {
   const ids = Array.isArray(recordingIds) ? recordingIds : [recordingIds];
   const groups = {};
-  for (const id of ids) for (const g of await call('rec:masked', id)) (groups[g.label] ||= { label: g.label, ids: [] }).ids.push(...g.ids);
+  for (const id of ids) for (const g of await call('rec:masked', id)) (groups[g.kunci] ||= { ...g, ids: [] }).ids.push(...g.ids);
   const list = Object.values(groups);
   if (!list.length) return {};
   const r = await modal({
     title: 'Kata sandi untuk replay',
-    text: 'Rekaman mengisi kolom rahasia. Isi sekali per kolom supaya Juknisia bisa memutar ulang. Isinya hanya dipakai di memori dan tidak disimpan. Kolom yang dikosongkan akan dilewati.',
-    fields: list.map((g, i) => ({ name: 'pw' + i, label: g.label || 'Kata sandi', type: 'password' })), ok: 'Lanjut', cancel: 'Lewati semua'
+    text: 'Rekaman mengisi kolom rahasia. Isi sekali per akun supaya Juknisia bisa memutar ulang. Isinya hanya dipakai di memori dan tidak disimpan. Kolom yang dikosongkan akan dilewati.',
+    fields: list.map((g, i) => ({ name: 'pw' + i, label: `${g.label || 'Kata sandi'}${g.akun ? ` untuk akun “${g.akun}”` : ''}`, type: 'password' })), ok: 'Lanjut', cancel: 'Lewati semua'
   });
   if (!r) return {};
   const out = {};
-  list.forEach((g, i) => { if (r['pw' + i]) out['label:' + g.label] = r['pw' + i]; });
+  list.forEach((g, i) => { if (r['pw' + i]) for (const id of g.ids) out[id] = r['pw' + i]; });
   return out;
 }
 

@@ -217,6 +217,64 @@ tes(11, 'foto tanpa sensor tidak pernah disimpan kalau pemasangan sensor error',
   } finally { await s.close(); }
 });
 
+// ---------------------------------------------------------------- 12
+const loginSitus = (sandi) => {
+  const masuk = (req) => /s=1/.test(req.headers.cookie || '');
+  return {
+    '/login': (req) => (masuk(req) ? { redirect: '/home' } : { title: 'Login', html: `<form id="f"><input id="u"><input id="p" type="password"><button id="s">Masuk</button></form><script>f.onsubmit=async(e)=>{e.preventDefault();await hit(u.value+':'+p.value);if((${JSON.stringify(sandi)})[u.value]===p.value){document.cookie='s=1;max-age=9999';location='/home'}}</script>` }),
+    '/home': (req) => (masuk(req) ? { title: 'Beranda', html: '<button id="l" onclick="hit(\'lihat\')">Lihat</button><button id="k" onclick="document.cookie=\'s=;max-age=0\';location=\'/login\'">Keluar</button>' } : { redirect: '/login' })
+  };
+};
+const langkahLogin = (url, akun) => [L.isi('u', 'Username', akun, { url: url + '/login' }), L.isi('p', 'Password', '', { masked: 1, url: url + '/login' }), L.klik('s', 'Masuk', { url: url + '/login' })];
+tes(12, 'kata sandi dibedakan per akun walau nama kolomnya sama', async () => {
+  const A = require('../src/shared/aturan');
+  const s = await server(loginSitus({ staf: 'satu', atasan: 'dua' }));
+  try {
+    const u = s.url;
+    const r = rekaman(u + '/login', [L.buka(u + '/login'), ...langkahLogin(u, 'staf'), L.klik('k', 'Keluar', { url: u + '/home', danger: 0 }), ...langkahLogin(u, 'atasan'), L.klik('l', 'Lihat', { url: u + '/home' })]);
+    const k = A.kelompokSandi(db.listSteps(r.rec));
+    same(k.map((x) => [x.label, x.akun, x.ids.length]), [['Password', 'staf', 1], ['Password', 'atasan', 1]], 'kelompok');
+    ok(k[0].kunci !== k[1].kunci, 'kunci harus berbeda');
+    const rp = await putar(r, { secrets: { [k[0].ids[0]]: 'satu', [k[1].ids[0]]: 'dua' } });
+    ok(rp.ok, 'replay gagal: ' + rp.error); same(s.hits, ['staf:satu', 'atasan:dua', 'lihat'], 'yang dikirim');
+    same(A.kelompokSandi([...db.listSteps(r.rec), ...db.listSteps(r.rec).map((x) => ({ ...x, id: x.id + 1000 }))].map((x) => x)).length, 2, 'akun yang sama cukup ditanya sekali');
+  } finally { await s.close(); }
+});
+
+// ---------------------------------------------------------------- 13
+tes(13, 'login gagal berhenti sekali, tidak mencoba kata sandi yang salah berulang', async () => {
+  const s = await server(loginSitus({ staf: 'satu' }));
+  try {
+    const u = s.url;
+    const r = rekaman(u + '/login', [L.buka(u + '/login'), ...langkahLogin(u, 'staf'), L.klik('l', 'Lihat', { url: u + '/home' })]);
+    const rp = await putar(r, { secrets: { [r.ids[2]]: 'salah' } });
+    ok(!rp.ok && rp.loginFailed, 'login gagal harus dikenali: ' + rp.error);
+    same(s.hits, ['staf:salah'], 'percobaan login');
+  } finally { await s.close(); }
+});
+
+// ---------------------------------------------------------------- 14
+tes(14, 'replay login tetap jalan walau sesi login perekam masih ada', async () => {
+  const s = await server(loginSitus({ staf: 'satu' }));
+  try {
+    const u = s.url; const profileDir = path.join(dir, 'profil-perekam');
+    const c = await chromium.launchPersistentContext(profileDir, { headless: true, ...launchExtra });
+    const p = await c.newPage(); await p.goto(u + '/login'); await p.fill('#u', 'staf'); await p.fill('#p', 'satu'); await p.click('#s'); await p.waitForURL(/home/); await c.close();
+    s.hits.length = 0;
+    const r = rekaman(u + '/login', [L.buka(u + '/login'), ...langkahLogin(u, 'staf'), L.klik('l', 'Lihat', { url: u + '/home' })]);
+    const rp = await putar(r, { profileDir, secrets: { [r.ids[2]]: 'satu' } });
+    ok(rp.ok, 'dengan kata sandi: ' + rp.error); same(s.hits, ['staf:satu', 'lihat'], 'dengan kata sandi');
+    s.hits.length = 0;
+    const r2 = await putar(r, { profileDir });
+    ok(r2.ok, 'tanpa kata sandi harus memakai sesi yang ada: ' + r2.error); same(s.hits, ['lihat'], 'tanpa kata sandi');
+    // rekaman tanpa langkah login butuh sesi perekam
+    s.hits.length = 0;
+    const r3 = await putar(rekaman(u + '/home', [L.buka(u + '/home'), L.klik('l', 'Lihat')]), { profileDir });
+    ok(r3.ok, 'rekaman tanpa login: ' + r3.error); same(s.hits, ['lihat'], 'rekaman tanpa login');
+    ok(!fs.readdirSync(dir).some((f) => /^profil-perekam-/.test(f)), 'profil sementara harus dihapus');
+  } finally { await s.close(); }
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

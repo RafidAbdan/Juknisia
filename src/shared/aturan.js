@@ -47,6 +47,23 @@
     });
     return out;
   }
+  // Kolom rahasia dikelompokkan per situs + akun + nama kolom, jadi dua akun ditanya terpisah
+  // dan akun yang sama cukup sekali. Akun = isian biasa terakhir sebelum kolom rahasia di halaman yang sama.
+  function kelompokSandi(steps) {
+    const out = {};
+    const jalan = steps.filter((s) => s.type !== 'section' && !dilewati(s));
+    jalan.forEach((s, i) => {
+      if (s.type !== 'fill' || !s.masked) return;
+      let akun = '';
+      for (let k = i - 1; k >= 0 && samaHalaman(jalan[k], s) && !['click', 'navigate'].includes(jalan[k].type); k--) {
+        if (jalan[k].type === 'fill' && !jalan[k].masked) { akun = jalan[k].value || ''; break; }
+      }
+      const situs = (String(s.url || '').match(/^\w+:\/\/[^/]*/) || [''])[0];
+      const kunci = JSON.stringify([situs, akun, s.label]);
+      (out[kunci] ||= { kunci, situs, akun, label: s.label, ids: [] }).ids.push(s.id);
+    });
+    return Object.values(out);
+  }
   const tombolLogin = (steps) => new Set(grupLogin(steps).filter((g) => g.yakin).map((g) => g.tombol));
 
   // 'data' = mengubah data, 'aman' = boleh ditekan, 'asing' = tidak dikenal.
@@ -79,5 +96,5 @@
     });
   }
 
-  return { jenis, ditahan, dilewati, rencana, grupLogin, tombolLogin };
+  return { jenis, ditahan, dilewati, rencana, grupLogin, tombolLogin, kelompokSandi };
 });

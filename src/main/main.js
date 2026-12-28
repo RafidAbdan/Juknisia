@@ -16,6 +16,7 @@ const { buildDocModel, imageInfo } = require('./docmodel');
 const { buildHtml, buildPdfHtml } = require('./export-html');
 const { findPages } = require('./pdf-pages');
 const backup = require('./backup');
+const Aturan = require('../shared/aturan');
 const { renderCoverPdf, renderCoverPng } = require('./cover');
 const { renderBlurFile, closeBlurWindow } = require('./blur');
 const { PDFDocument } = require('pdf-lib');
@@ -281,15 +282,8 @@ handle('rec:cancel', async (recordingId) => {
 });
 handle('rec:use', (recordingId) => db.promoteRecording(recordingId));
 handle('rec:discard', (nodeId) => db.discardPending(nodeId));
-// kolom rahasia dikelompokkan per nama kolom: kolom bernama sama cukup ditanya sekali
-handle('rec:masked', (recordingId) => {
-  const groups = {};
-  for (const s of db.listSteps(recordingId)) {
-    if (s.type !== 'fill' || !s.masked || s.skip_replay === 1) continue;
-    (groups[s.label] ||= { label: s.label, ids: [] }).ids.push(s.id);
-  }
-  return Object.values(groups);
-});
+// kolom rahasia yang perlu ditanyakan sebelum replay, per akun
+handle('rec:masked', (recordingId) => Aturan.kelompokSandi(db.listSteps(recordingId)));
 
 // ---------- proses: replay bersih + tulis langkah ----------
 // status proses yang sedang berjalan, supaya bisa dibatalkan dari tampilan

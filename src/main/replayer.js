@@ -110,7 +110,7 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login
     await r.loc.click({ timeout: 6000 });
   } else {
     if (step.type === 'fill') {
-      const v = step.masked ? (secrets[step.id] ?? secrets[`label:${step.label}`] ?? secrets.default ?? '') : step.value;
+      const v = step.masked ? (secrets[step.id] ?? secrets.default ?? '') : step.value;
       if (step.masked && !v) note = 'Kolom rahasia dilewati karena kata sandi tidak diisi saat replay.';
       else await r.loc.fill(v, { timeout: 6000 });
     } else if (step.type === 'select') {

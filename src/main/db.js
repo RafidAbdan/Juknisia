@@ -109,6 +109,11 @@ async function init(dataDir) {
     'deleted INTEGER DEFAULT 0',    // dihapus sementara (bisa diurungkan)
     "error_shot TEXT DEFAULT ''"    // gambar (tersensor) saat replay gagal, tidak dipakai di dokumen
   ]) { try { db.exec('ALTER TABLE steps ADD COLUMN ' + col); } catch (_) {} }
+  // 1 = gambar dipilih sendiri oleh pengguna, tidak ditimpa replay. Data lama dikenali dari nama filenya.
+  try {
+    db.exec('ALTER TABLE steps ADD COLUMN custom_shot INTEGER DEFAULT 0');
+    db.exec("UPDATE steps SET custom_shot = 1 WHERE type != 'manual' AND shot_path LIKE '%manual-%'");
+  } catch (_) {}
   // 1 = rekaman ulang yang belum sukses diputar; belum menggantikan isi lama bagian itu
   try { db.exec('ALTER TABLE recordings ADD COLUMN pending INTEGER DEFAULT 0'); } catch (_) {}
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
@@ -369,7 +374,7 @@ function getRecording(id) {
   return get('SELECT * FROM recordings WHERE id = ?', [id]);
 }
 
-const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context', 'danger', 'skip_replay', 'mask_field', 'blur_check', 'prev_shot_path', 'deleted', 'error_shot'];
+const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context', 'danger', 'skip_replay', 'mask_field', 'blur_check', 'prev_shot_path', 'deleted', 'error_shot', 'custom_shot'];
 
 function normStep(s) {
   const o = {};

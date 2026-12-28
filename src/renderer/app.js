@@ -782,6 +782,7 @@ function renderStepPanel(num) {
       <div class="small muted" style="font-weight:600;margin-bottom:4px">Saat replay</div>
       <div class="sw-row">Jalankan langkah ini saat replay<button class="sw ${skipped ? '' : 'on'}" id="i-run"></button></div>
       ${s.type === 'click' || s.type === 'check' ? `<div class="sw-row"><span>Jangan tekan di mode aman${Aturan.jenis(s) === 'asing' ? ' (belum dikenal, matikan kalau hanya membuka halaman atau formulir)' : ' (mengubah data)'}${safeOn ? '' : ' · mode aman sedang mati'}</span><button class="sw ${danger ? 'on' : ''}" id="i-danger"></button></div>` : ''}
+      ${s.custom_shot ? `<div class="sw-row"><span>Pertahankan gambar pilihanku (jangan ditimpa replay)</span><button class="sw on" id="i-custom"></button></div>` : ''}
       ${s.type === 'fill' || s.type === 'select' ? `<div class="sw-row"><span>Selalu samarkan isi kolom ini di semua gambar</span><button class="sw ${s.mask_field ? 'on' : ''}" id="i-maskf"></button></div>` : ''}
     </div>` : ''}
     <div class="hint" style="margin-top:16px"><b>Nomor gambar diatur otomatis per bab.</b>${s.edited ? 'Teks ini sudah kamu edit, tidak akan ditimpa saat tulis ulang.' : s.ai ? 'Teks ini ditulis AI lokal.' : 'Teks ini dibuat dari template.'} Rekaman: ${esc(describe(s))}${s.page_title ? ' · ' + esc(s.page_title) : ''}</div>`;
@@ -797,6 +798,10 @@ function renderStepPanel(num) {
   };
   if ($('#i-run')) $('#i-run').onclick = async () => { const v = skipped ? 0 : 1; await call('step:update', s.id, { skip_replay: v }); patchStep(s.id, { skip_replay: v }); render(); };
   if ($('#i-danger')) $('#i-danger').onclick = async () => { const v = danger ? 0 : 1; await call('step:update', s.id, { danger: v }); patchStep(s.id, { danger: v }); render(); };
+  if ($('#i-custom')) $('#i-custom').onclick = async () => {
+    if (!(await confirmBox('Izinkan replay mengganti gambar ini?', 'Gambar pilihanmu akan diganti screenshot baru saat “Perbarui screenshot” berikutnya.', 'Izinkan'))) return;
+    await call('step:update', s.id, { custom_shot: 0 }); patchStep(s.id, { custom_shot: 0 }); render();
+  };
   if ($('#i-maskf')) $('#i-maskf').onclick = async () => {
     const v = s.mask_field ? 0 : 1;
     await call('step:update', s.id, { mask_field: v }); patchStep(s.id, { mask_field: v }); render();

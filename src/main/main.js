@@ -443,7 +443,7 @@ handle('step:replaceImage', async (id) => {
   fs.copyFileSync(pick.filePaths[0], out);
   if (s.prev_shot_path && fs.existsSync(s.prev_shot_path)) fs.unlink(s.prev_shot_path, () => {});
   if (s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
-  return db.updateStep(id, { shot_path: out, prev_shot_path: s.shot_path || '', rendered_path: '', redactions: [], blur_check: 0, status: 'ok', error: '' });
+  return db.updateStep(id, { shot_path: out, prev_shot_path: s.shot_path || '', custom_shot: s.type === 'manual' ? 0 : 1, rendered_path: '', redactions: [], blur_check: 0, status: 'ok', error: '' });
 });
 handle('step:clearRendered', (id) => {
   const s = db.getStep(id);

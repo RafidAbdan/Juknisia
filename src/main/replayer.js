@@ -160,13 +160,15 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       onProgress({ index: i, total: steps.length, label: step.label, type: step.type });
       const file = path.join(dir, `s${step.id}-${Date.now()}.png`);
       let fctx = null;
+      // gambar yang dipilih sendiri oleh pengguna tidak difoto ulang; langkahnya tetap dijalankan
+      const foto = !step.hidden && !(step.custom_shot && step.shot_path && fs.existsSync(step.shot_path));
       try {
         let attempt = 0;
         // satu langkah dicoba maksimal 2 kali; percobaan kedua membuka ulang halaman langkah itu
         // (berguna setelah tombol berbahaya dilewati di mode aman, atau ada jendela yang masih terbuka)
         for (;;) {
           try {
-            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: !step.hidden });
+            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: foto });
             break;
           } catch (err) {
             if (attempt++ >= 1 || control.cancelled || !step.url || step.type === 'navigate') throw err;
@@ -174,14 +176,14 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
             await settle(page);
           }
         }
-        if (!step.hidden) {
+        if (foto) {
           const old = db.getStep(step.id);
           // gambar sebelumnya disimpan satu versi untuk dibandingkan; versi yang lebih lama dihapus
           if (old && old.prev_shot_path && old.prev_shot_path !== old.shot_path && fs.existsSync(old.prev_shot_path)) fs.unlink(old.prev_shot_path, () => {});
           if (old && old.rendered_path && fs.existsSync(old.rendered_path)) fs.unlink(old.rendered_path, () => {});
           const prev = old && old.shot_path && old.shot_path !== file && fs.existsSync(old.shot_path) ? old.shot_path : '';
           const hasBlur = !!(old && old.redactions && old.redactions.length);
-          db.updateStep(step.id, { shot_path: file, prev_shot_path: prev, rendered_path: '', blur_check: hasBlur ? 1 : 0, status: 'ok', error: '', ...(fctx ? { context: fctx } : {}) });
+          db.updateStep(step.id, { shot_path: file, prev_shot_path: prev, rendered_path: '', custom_shot: 0, blur_check: hasBlur ? 1 : 0, status: 'ok', error: '', ...(fctx ? { context: fctx } : {}) });
           // blur manual langsung dipasang ulang di gambar baru, supaya ekspor tidak pernah memakai gambar tanpa blur
           if (hasBlur && renderBlur) {
             try { await renderBlur(db.getStep(step.id)); } catch (err) { warnings.push({ step: i + 1, note: 'Blur manual belum bisa dipasang ulang: ' + err.message }); }

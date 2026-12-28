@@ -470,7 +470,7 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
     const tmp = path.join(os.tmpdir(), `juknisia-${Date.now()}.html`);
     const pw = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
     const printOnce = async (pageNums) => {
-      const part = buildPdfHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf, pageNums });
+      const part = buildPdfHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf, toc: toc !== false, pageNums });
       fs.writeFileSync(tmp, part.html, 'utf8');
       await pw.loadFile(tmp);
       const buf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: part.headerTemplate, footerTemplate: '<div style="width:100%;text-align:center;font-size:9px;font-family:Times New Roman"><span class="pageNumber"></span></div>', margins: { marginType: 'custom', top: 1.18, bottom: 1.18, left: 1.57, right: 1.18 } });

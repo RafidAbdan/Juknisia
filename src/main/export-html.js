@@ -5,7 +5,7 @@ const { buildDocModel } = require('./docmodel');
 const e = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // pageNums: { indeksItem: nomorHalaman } dari render pertama; kosong = kolom nomor dibiarkan kosong
-function buildPdfHtml({ db, bookId, scope, userName, watermark = true, withCover = true, pageNums = null }) {
+function buildPdfHtml({ db, bookId, scope, userName, watermark = true, withCover = true, toc = true, pageNums = null }) {
   const model = buildDocModel(db, bookId, scope);
   const stamp = `Dokumen internal · diunduh oleh ${userName || '-'} · ${new Date().toLocaleString('id-ID')}`;
   const body = [];
@@ -19,7 +19,7 @@ function buildPdfHtml({ db, bookId, scope, userName, watermark = true, withCover
     needles.push({ key: i, text: `${it.number} ${it.title}` });
     return `<li class="${it.kind === 'sub' ? 't2' : 't3'}"><span>${e(it.number)} ${e(it.title)}</span>${pg(i)}</li>`;
   }).join('');
-  body.push(`<section class="toc"><h2 class="center">DAFTAR ISI</h2><ul>${tocRows}</ul></section>`);
+  if (toc) body.push(`<section class="toc"><h2 class="center">DAFTAR ISI</h2><ul>${tocRows}</ul></section>`);
 
   for (const it of model.items) {
     if (it.kind === 'bab') { body.push(`<h2 class="bab">${e(it.label)}<br>${e(it.title.toUpperCase())}</h2>`); continue; }

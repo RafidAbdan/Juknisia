@@ -3,6 +3,7 @@
 const { EventEmitter } = require('events');
 const { chromium } = require('playwright');
 const INJECT = require('./inject/recorder');
+const { siapkanProfil } = require('./profil');
 
 class Recorder extends EventEmitter {
   constructor({ db, profileDir, launchExtra }) {
@@ -26,6 +27,7 @@ class Recorder extends EventEmitter {
     this.meta = { number, title, startedAt: Date.now() };
     this.paused = false;
     this.stopping = false;
+    siapkanProfil(this.profileDir);
     this.ctx = await chromium.launchPersistentContext(this.profileDir, {
       headless,
       // viewport mengikuti ukuran jendela asli, supaya pas di layar dengan skala Windows 125%/150%.

@@ -7,6 +7,7 @@ const formContext = require('./inject/form-context');
 const { chromium } = require('playwright');
 const { decorate, undecorate } = require('./inject/page-helpers');
 const Aturan = require('../shared/aturan');
+const { siapkanProfil } = require('./profil');
 
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
@@ -173,6 +174,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   const buangProfil = () => { if (bersih) { try { fs.rmSync(profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) {} } };
   let ctx;
   try {
+    siapkanProfil(profil);
     ctx = await chromium.launchPersistentContext(profil, {
       headless,
       viewport: { width: 1366, height: 768 },

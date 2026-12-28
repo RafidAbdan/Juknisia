@@ -46,7 +46,7 @@ Lalu buka **Pengaturan → Cek koneksi & muat daftar model** dan pilih modelnya 
    Setiap pindah fitur, klik **+ Bagian baru** di bar kontrol bawah browser supaya jadi poin a, b, c.
 5. Klik **Selesai**. Masukkan password sekali (tidak disimpan) supaya Juknisia bisa memutar ulang rekaman.
 6. Juknisia memutar ulang rekaman di browser bersih, mengambil screenshot dengan kotak merah, menyamarkan email/nomor HP/nominal/NIK, dan menulis kalimatnya.
-7. Di **editor**, rapikan kalimat & caption (tombol **Perpanjang dengan AI** merangkum isian formulir jadi satu paragraf), sembunyikan salah klik, tambah area blur manual, lalu **Masukkan ke buku**.
+7. Di **editor**, rapikan kalimat & caption (tombol **Perpanjang dengan AI** merangkum isian formulir jadi satu paragraf), sembunyikan salah klik (pilih juga “lewati saat replay”), tambah area blur manual, lalu **Masukkan ke buku**.
 8. **Ekspor & perbarui** → pilih Word atau PDF → ekspor. Dokumen otomatis diberi sampul Juknisia.
 
 Kalau tampilan aplikasi asli berubah, cukup klik **Perbarui screenshot**: rekaman diputar ulang, teks yang sudah kamu edit tetap.

@@ -444,7 +444,7 @@ function viewRecord(v) {
       <div class="tips">
         <div><b>+ Bagian baru</b>Klik setiap pindah fitur, jadi poin a, b, c di dokumen.</div>
         <div><b>Password aman</b>Isinya tidak pernah disimpan, diminta lagi saat replay.</div>
-        <div><b>Salah klik?</b>Tidak masalah, bisa disembunyikan di editor.</div>
+        <div><b>Salah klik?</b>Tidak masalah, bisa disembunyikan dan dilewati di editor.</div>
       </div>
     </section>
     <section class="card">
@@ -771,7 +771,7 @@ function renderStepPanel(num) {
       <button class="btn sm" id="i-hide">${s.hidden ? 'Tampilkan lagi' : 'Sembunyikan'}</button>
       <span class="sp"></span><button class="x" id="i-del" title="Hapus langkah">✕</button>
     </div>
-    ${s.hidden ? `<div class="hint" style="margin-bottom:14px"><b>Langkah ini disembunyikan dari dokumen</b>${skipped ? 'Langkah ini juga dilewati saat replay.' : 'Saat replay langkah ini tetap dijalankan (misalnya isian formulir tetap diisi), hanya tidak difoto.'}</div>` : ''}
+    ${s.hidden ? `<div class="hint" style="margin-bottom:14px"><b>Langkah ini disembunyikan dari dokumen</b>${skipped ? 'Langkah ini juga dilewati saat replay.' : 'Saat replay langkah ini tetap dijalankan, hanya tidak difoto. Kalau ini salah klik, matikan “Jalankan langkah ini saat replay” di bawah.'}</div>` : ''}
     ${shotHtml}
     ${(s.redactions || []).length ? `<div class="red-list">${s.redactions.map((r, i) => `<span>Blur manual ${i + 1}<button class="icon-btn" data-red-del="${i}">✕</button></span>`).join('')}</div>` : ''}
     <div class="row between" style="margin:16px 0 6px"><label class="f" style="margin:0">Teks langkah</label><button class="btn sm ai-btn" id="i-improve">✦ Perpanjang dengan AI</button></div>
@@ -813,7 +813,9 @@ function renderStepPanel(num) {
     const r = await modal({ title: 'Judul bagian di atas langkah ini', text: 'Jadi poin a, b, c di dokumen.', fields: [{ name: 't', label: 'Judul bagian', placeholder: 'mis. Tools Manual Adjustment' }], ok: 'Tambah' });
     if (r && r.t.trim()) { await call('step:addSection', s.id, r.t.trim()); await reloadSteps(); render(); }
   };
-  $('#i-hide').onclick = async () => { await call('step:update', s.id, { hidden: s.hidden ? 0 : 1 }); await reloadSteps(); await refreshTree(); render(); };
+  $('#i-hide').onclick = async () => { await call('step:update', s.id, { hidden: s.hidden ? 0 : 1 }); await reloadSteps(); await refreshTree(); render();
+    if (!s.hidden && !skipped && (s.type === 'click' || s.type === 'navigate')) toastAction('Disembunyikan dari dokumen, tapi tetap dijalankan saat replay.', 'Salah klik, lewati juga', async () => { await call('step:update', s.id, { skip_replay: 1 }); await reloadSteps(); render(); });
+  };
   $('#i-blur').onclick = () => { S.ed.drawing = S.ed.drawing === s.id ? null : s.id; render(); };
   $$('[data-red-del]', el).forEach((b) => (b.onclick = async () => {
     const reds = (s.redactions || []).filter((_, i) => i !== +b.dataset.redDel);

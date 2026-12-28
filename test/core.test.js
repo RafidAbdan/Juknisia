@@ -113,7 +113,7 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   // aturan mode aman & lewati replay
   assert(ditahan({ type: 'click', label: 'Simpan' }) && ditahan({ type: 'click', label: 'Delete' }) && ditahan({ type: 'click', label: 'New Request' }), 'tombol Simpan/Delete dan tombol tak dikenal ditahan');
   assert(!ditahan({ type: 'click', label: 'Simpan', danger: 0 }) && ditahan({ type: 'click', label: 'Lihat', danger: 1 }), 'tanda manual tombol berbahaya dihormati');
-  assert(dilewati({ type: 'click', hidden: 1 }) && !dilewati({ type: 'fill', hidden: 1 }) && dilewati({ type: 'manual' }), 'langkah tersembunyi: klik dilewati, isian tetap jalan');
+  assert(dilewati({ type: 'click', hidden: 1, skip_replay: 1 }) && !dilewati({ type: 'click', hidden: 1 }) && dilewati({ type: 'manual' }), 'langkah tersembunyi tetap jalan kecuali ditandai lewati');
 
   // hapus bisa diurungkan, urutan bisa diseret
   const ls = db.listSteps(recId).filter((s) => s.type !== 'section');

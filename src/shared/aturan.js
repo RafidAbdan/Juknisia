@@ -65,14 +65,9 @@
   // Di mode aman, hanya langkah 'aman' yang ditekan. Selain itu difoto saja sampai disetujui pengguna.
   function ditahan(step, login) { return jenis(step, login) !== 'aman'; }
 
-  // Langkah yang disembunyikan tetap dijalankan (isian formulir tetap diisi) kecuali klik/buka halaman
-  // yang disembunyikan, misalnya salah klik. Pengguna bisa mengatur sendiri lewat skip_replay.
-  function dilewati(step) {
-    if (step.type === 'manual') return true;
-    if (step.skip_replay === 1) return true;
-    if (step.skip_replay === 0) return false;
-    return !!step.hidden && (step.type === 'click' || step.type === 'navigate');
-  }
+  // "Sembunyikan dari dokumen" (hidden) dan "lewati saat replay" (skip_replay) adalah dua hal berbeda.
+  // Langkah tersembunyi tetap dijalankan, karena bisa saja membuka formulir yang dibutuhkan langkah berikutnya.
+  function dilewati(step) { return step.type === 'manual' || step.skip_replay === 1; }
 
   // Daftar tombol untuk ditunjukkan ke pengguna sebelum replay. baru = belum pernah diputuskan pengguna.
   function rencana(steps) {

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const IMG_FIELDS = ['shot_path', 'rendered_path'];
-const SKIP_STEP = ['id', 'recording_id', 'prev_shot_path', 'error_shot', 'deleted'];
+const SKIP_STEP = ['id', 'recording_id', 'prev_shot_path', 'prev_redactions', 'error_shot', 'deleted'];
 
 const ada = (f) => !!f && fs.existsSync(f);
 const adaBlur = (s) => !!(s.redactions && s.redactions.length);

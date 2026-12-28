@@ -761,12 +761,12 @@ function renderStepPanel(num) {
     <h3>${secTitle ? `${LETTERS[info.sec]}. ${esc(secTitle)} · ` : ''}${s.hidden ? 'Disembunyikan' : 'Langkah ' + info.k}${s.type === 'manual' ? ' <span class="pill p-belum">manual</span>' : ''}</h3>
     ${s.status === 'gagal' ? `<div class="err-step">Replay gagal di langkah ini: ${esc(s.error)} ${s.error_shot ? `<button class="btn sm" id="i-errshot" style="margin-left:6px">${view === 'error' ? 'Lihat gambar dokumen' : 'Lihat tampilan saat gagal'}</button>` : ''}</div>` : ''}
     ${s.status === 'dilewati' ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Dilewati karena mode aman</b>${esc(s.error)} Gambar di bawah belum diperbarui.</div>` : ''}
-    ${s.blur_check ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Cek posisi blur manual</b>Gambar ini baru dari replay. Blur lama sudah dipasang ulang otomatis, tapi pastikan masih menutup data yang benar. <button class="btn sm" id="i-blurok" style="margin-top:8px">Posisi blur sudah benar</button></div>` : ''}
+    ${s.blur_check ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Cek posisi blur manual</b>Gambar ini baru diganti. Blur lama sudah dipasang ulang otomatis, tapi pastikan masih menutup data yang benar. Ekspor ditahan sampai ini dicek. <button class="btn sm" id="i-blurok" style="margin-top:8px">Posisi blur sudah benar</button></div>` : ''}
     <div class="tools">
       <button class="btn sm" id="i-up">↑ Naik</button><button class="btn sm" id="i-down">↓ Turun</button>
       <button class="btn sm" id="i-blur" ${s.shot_path && !s.hidden ? '' : 'disabled'}>${S.ed.drawing === s.id ? 'Seret di gambar… (batal)' : '+ Blur manual'}</button>
       <button class="btn sm" id="i-img">Ganti gambar</button>
-      ${s.prev_shot_path ? `<button class="btn sm" id="i-cmp">${view === 'compare' ? 'Tutup perbandingan' : 'Bandingkan gambar lama'}</button>` : ''}
+      ${s.prev_shot_path ? `<button class="btn sm" id="i-cmp">${view === 'compare' ? 'Tutup perbandingan' : 'Bandingkan gambar lama'}</button>${view === 'compare' ? '<button class="btn sm" id="i-old">Pakai gambar lama</button>' : ''}` : ''}
       <button class="btn sm" id="i-sec">+ Judul bagian di atas</button>
       <button class="btn sm" id="i-hide">${s.hidden ? 'Tampilkan lagi' : 'Sembunyikan'}</button>
       <span class="sp"></span><button class="x" id="i-del" title="Hapus langkah">✕</button>
@@ -789,6 +789,10 @@ function renderStepPanel(num) {
 
   const setView = (v) => { S.ed.view = v; S.ed.drawing = null; render(); };
   if ($('#i-cmp')) $('#i-cmp').onclick = () => setView(view === 'compare' ? 'now' : 'compare');
+  if ($('#i-old')) $('#i-old').onclick = async () => {
+    await call('step:swapImage', s.id); await reloadSteps(); setView('now');
+    toast('Gambar lama dipakai lagi dan tidak akan ditimpa replay. Gambar tadi masih bisa dibandingkan.');
+  };
   if ($('#i-errshot')) $('#i-errshot').onclick = () => setView(view === 'error' ? 'now' : 'error');
   if ($('#i-blurok')) $('#i-blurok').onclick = async () => { await call('step:update', s.id, { blur_check: 0 }); patchStep(s.id, { blur_check: 0 }); render(); };
   $('#i-img').onclick = async () => {

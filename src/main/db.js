@@ -114,6 +114,8 @@ async function init(dataDir) {
     db.exec('ALTER TABLE steps ADD COLUMN custom_shot INTEGER DEFAULT 0');
     db.exec("UPDATE steps SET custom_shot = 1 WHERE type != 'manual' AND shot_path LIKE '%manual-%'");
   } catch (_) {}
+  // area blur milik gambar lama, supaya gambar lama yang dipakai lagi tetap diblur (null = tidak diketahui)
+  try { db.exec('ALTER TABLE steps ADD COLUMN prev_redactions TEXT'); } catch (_) {}
   // 1 = rekaman ulang yang belum sukses diputar; belum menggantikan isi lama bagian itu
   try { db.exec('ALTER TABLE recordings ADD COLUMN pending INTEGER DEFAULT 0'); } catch (_) {}
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
@@ -374,14 +376,14 @@ function getRecording(id) {
   return get('SELECT * FROM recordings WHERE id = ?', [id]);
 }
 
-const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context', 'danger', 'skip_replay', 'mask_field', 'blur_check', 'prev_shot_path', 'deleted', 'error_shot', 'custom_shot'];
+const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context', 'danger', 'skip_replay', 'mask_field', 'blur_check', 'prev_shot_path', 'deleted', 'error_shot', 'custom_shot', 'prev_redactions'];
 
 function normStep(s) {
   const o = {};
   for (const f of STEP_FIELDS) {
     if (s[f] === undefined) continue;
     let v = s[f];
-    if (['selectors', 'bbox', 'redactions', 'context'].includes(f) && typeof v !== 'string') v = JSON.stringify(v);
+    if (['selectors', 'bbox', 'redactions', 'prev_redactions', 'context'].includes(f) && typeof v !== 'string') v = JSON.stringify(v);
     if (typeof v === 'boolean') v = v ? 1 : 0;
     o[f] = v;
   }
@@ -410,6 +412,7 @@ function parseStep(r) {
     selectors: safeJson(r.selectors, []),
     bbox: safeJson(r.bbox, null),
     redactions: safeJson(r.redactions, []),
+    prev_redactions: safeJson(r.prev_redactions, null),
     context: safeJson(r.context, null)
   };
 }
@@ -427,6 +430,15 @@ function deleteStep(id, { soft = false } = {}) {
   if (soft) { run('UPDATE steps SET deleted = 1 WHERE id = ?', [id]); return; }
   unlinkStepFiles(all('SELECT * FROM steps WHERE id = ?', [id]));
   run('DELETE FROM steps WHERE id = ?', [id]);
+}
+// menukar gambar sekarang dengan gambar lama. Area blurnya ikut ditukar dan harus dicek lagi sebelum ekspor.
+function swapShot(id) {
+  const s = getStep(id);
+  if (!s || !s.prev_shot_path || !fs.existsSync(s.prev_shot_path)) throw new Error('Gambar lama sudah tidak ada.');
+  if (s.rendered_path) { try { fs.unlinkSync(s.rendered_path); } catch (_) {} }
+  const red = s.prev_redactions || s.redactions;
+  return updateStep(id, { shot_path: s.prev_shot_path, prev_shot_path: s.shot_path || '', redactions: red, prev_redactions: s.redactions, rendered_path: '',
+    blur_check: red.length || !s.prev_redactions ? 1 : 0, custom_shot: s.type === 'manual' ? 0 : 1 });
 }
 function restoreStep(id) { run('UPDATE steps SET deleted = 0 WHERE id = ?', [id]); }
 function purgeDeletedSteps() {
@@ -498,7 +510,7 @@ module.exports = {
   listBooks, createBook, updateBook, deleteBook,
   addNode, updateNode, moveNode, deleteNode, getTree, findNode, latestRecording, resetStuck, rewritePaths,
   createRecording, updateRecording, getRecording,
-  addStep, updateStep, getStep, listSteps, deleteStep, restoreStep, purgeDeletedSteps, moveStep, moveStepBefore, insertSectionBefore,
+  addStep, updateStep, getStep, listSteps, deleteStep, restoreStep, swapShot, purgeDeletedSteps, moveStep, moveStepBefore, insertSectionBefore,
   dropOlderRecordings, deleteRecordingData, finishRecording, promoteRecording, discardPending, addManualStep, searchSteps,
   logExport, listExports,
   ROMAN

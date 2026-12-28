@@ -249,7 +249,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
           if (old && old.rendered_path && fs.existsSync(old.rendered_path)) fs.unlink(old.rendered_path, () => {});
           const prev = old && old.shot_path && old.shot_path !== file && fs.existsSync(old.shot_path) ? old.shot_path : '';
           const hasBlur = !!(old && old.redactions && old.redactions.length);
-          db.updateStep(step.id, { shot_path: file, prev_shot_path: prev, rendered_path: '', custom_shot: 0, blur_check: hasBlur ? 1 : 0, status: 'ok', error: '', ...(fctx ? { context: fctx } : {}) });
+          db.updateStep(step.id, { shot_path: file, prev_shot_path: prev, prev_redactions: (old && old.redactions) || [], rendered_path: '', custom_shot: 0, blur_check: hasBlur ? 1 : 0, status: 'ok', error: '', ...(fctx ? { context: fctx } : {}) });
           // blur manual langsung dipasang ulang di gambar baru, supaya ekspor tidak pernah memakai gambar tanpa blur
           if (hasBlur && renderBlur) {
             try { await renderBlur(db.getStep(step.id)); } catch (err) { warnings.push({ step: i + 1, note: 'Blur manual belum bisa dipasang ulang: ' + err.message }); }

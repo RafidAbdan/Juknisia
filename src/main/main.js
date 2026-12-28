@@ -1,0 +1,414 @@
+// Proses utama Electron: membuka jendela, menyediakan API (IPC) untuk tampilan,
+// dan mengatur alur rekam → replay → tulis langkah → ekspor.
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { chromium } = require('playwright');
+
+const db = require('./db');
+const { Recorder } = require('./recorder');
+const { replay } = require('./replayer');
+const { writeSteps, improveStep, checkOllama } = require('./writer');
+const { exportDocx } = require('./export-docx');
+const { buildHtml } = require('./export-html');
+const { renderCoverPdf, renderCoverPng } = require('./cover');
+const { PDFDocument } = require('pdf-lib');
+
+// Catatan error ke file log-app.txt di folder aplikasi, supaya kalau aplikasi tertutup sendiri penyebabnya kelihatan.
+const LOG = path.join(__dirname, '..', '..', 'log-app.txt');
+function logErr(where, e) {
+  const msg = `[${new Date().toISOString()}] ${where}: ${(e && e.stack) || e}\n`;
+  try { fs.appendFileSync(LOG, msg); } catch (_) {}
+}
+process.on('uncaughtException', (e) => { logErr('uncaughtException', e); try { dialog.showErrorBox('Juknisia mengalami error', String((e && e.message) || e)); } catch (_) {} });
+process.on('unhandledRejection', (e) => logErr('unhandledRejection', e));
+try { fs.writeFileSync(LOG, `[${new Date().toISOString()}] mulai, electron ${process.versions.electron}, ${process.platform}\n`); } catch (_) {}
+
+let win = null;
+let recorder = null;
+let busy = false;
+
+// ID aplikasi sendiri supaya Windows memakai ikon Juknisia di taskbar (bukan ikon Electron)
+const AUMID = 'id.cnplus.juknisia';
+if (process.platform === 'win32') app.setAppUserModelId(AUMID);
+
+// Windows: supaya ikon tetap benar saat jendela di-pin ke taskbar, jendela diberi tahu ikon dan
+// perintah buka ulangnya, lalu shortcut Desktop & Start Menu dibuat dengan ID aplikasi yang sama.
+function setupWindowsTaskbar(w) {
+  if (process.platform !== 'win32') return;
+  const root = app.getAppPath();
+  const ico = path.join(root, 'src', 'renderer', 'assets', 'juknisia-app.ico');
+  const cmd = `"${process.execPath}" "${root}"`;
+  try { w.setAppDetails({ appId: AUMID, appIconPath: ico, appIconIndex: 0, relaunchCommand: cmd, relaunchDisplayName: 'Juknisia' }); } catch (e) { logErr('setAppDetails', e); }
+  const opts = { target: process.execPath, args: `"${root}"`, cwd: root, icon: ico, iconIndex: 0, appUserModelId: AUMID, description: 'Juknisia - pembuat manual book otomatis' };
+  const places = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Juknisia.lnk'), path.join(app.getPath('desktop'), 'Juknisia.lnk')];
+  for (const lnk of places) {
+    try {
+      let same = false;
+      if (fs.existsSync(lnk)) { try { const cur = shell.readShortcutLink(lnk); same = cur.target === opts.target && cur.appUserModelId === AUMID && cur.icon === ico; } catch (_) {} }
+      if (!same) shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', opts);
+    } catch (e) { logErr('shortcut ' + lnk, e); }
+  }
+}
+
+// Aplikasi ini dulu bernama "Langkah". Data lama (buku, rekaman, screenshot, login browser)
+// dipindahkan sekali ke folder Juknisia supaya tidak hilang setelah ganti nama.
+let migratedFrom = '';
+(function migrateOldData() {
+  try {
+    const appData = app.getPath('appData');
+    const oldData = path.join(appData, 'langkah', 'data');
+    const newRoot = path.join(appData, 'Juknisia');
+    const newData = path.join(newRoot, 'data');
+    if (fs.existsSync(oldData) && !fs.existsSync(newData)) {
+      fs.mkdirSync(newRoot, { recursive: true });
+      try { fs.renameSync(oldData, newData); migratedFrom = oldData; }
+      catch (e) { app.setPath('userData', path.join(appData, 'langkah')); logErr('migrasi (pakai folder lama)', e); }
+    }
+  } catch (e) { logErr('migrasi', e); }
+})();
+
+const DATA = () => path.join(app.getPath('userData'), 'data');
+const PROFILE = () => path.join(DATA(), 'browser-profile-' + browserInfo().mode);
+const SHOTS = () => path.join(DATA(), 'screenshots');
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'lk', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
+]);
+
+// Pakai Chromium bawaan Playwright kalau sudah di-install. Kalau belum, pakai Microsoft Edge
+// yang sudah ada di Windows, jadi aplikasi tetap bisa dipakai.
+// Cari lokasi Google Chrome yang terpasang (Windows / macOS / Linux)
+function findChrome() {
+  const env = process.env;
+  const list = process.platform === 'win32'
+    ? [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).map((b) => path.join(b, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    : process.platform === 'darwin' ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+      : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'];
+  return list.find((p) => { try { return fs.existsSync(p); } catch (_) { return false; } }) || '';
+}
+
+// Pilih browser rekaman/replay sesuai Pengaturan (default Chrome), dengan cadangan otomatis.
+function browserInfo() {
+  const extraArgs = process.env.LANGKAH_DEBUG_PORT ? { args: [`--remote-debugging-port=${process.env.LANGKAH_DEBUG_PORT}`] } : {};
+  if (process.env.LANGKAH_CHROME_PATH) return { mode: 'custom', launchExtra: { executablePath: process.env.LANGKAH_CHROME_PATH, ...extraArgs }, label: 'Browser kustom' };
+  let bundled = '';
+  try { bundled = chromium.executablePath(); } catch (_) {}
+  const opts = {
+    chrome: findChrome() ? { mode: 'chrome', launchExtra: { channel: 'chrome' }, label: 'Google Chrome' } : null,
+    chromium: bundled && fs.existsSync(bundled) ? { mode: 'chromium', launchExtra: {}, label: 'Chromium (Playwright)' } : null,
+    msedge: process.platform === 'win32' ? { mode: 'msedge', launchExtra: { channel: 'msedge' }, label: 'Microsoft Edge' } : null
+  };
+  let want = 'chrome';
+  try { want = (db.getSettings().browser || 'chrome'); } catch (_) {}
+  const pick = opts[want] || opts.chrome || opts.chromium || opts.msedge || { mode: 'chromium', launchExtra: {}, label: 'Chromium (Playwright)' };
+  return { ...pick, available: Object.keys(opts).filter((k) => opts[k]) };
+}
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    icon: path.join(__dirname, '..', 'renderer', 'assets', process.platform === 'win32' ? 'juknisia-app.ico' : 'juknisia-ikon.png'),
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
+    title: 'Juknisia',
+    backgroundColor: '#F6F7F9',
+    show: false,
+    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  win.removeMenu();
+  setupWindowsTaskbar(win);
+  // Selalu tampil di depan, walau dijalankan dari jendela CMD yang ter-minimize
+  const bringFront = () => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
+  win.once('ready-to-show', bringFront);
+  win.webContents.once('did-finish-load', () => setTimeout(bringFront, 300));
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+// Kalau aplikasi dibuka dua kali, cukup munculkan jendela yang sudah ada
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+
+app.on('render-process-gone', (_e, _w, d) => logErr('render-process-gone', JSON.stringify(d)));
+app.on('child-process-gone', (_e, d) => logErr('child-process-gone', JSON.stringify(d)));
+
+app.whenReady().then(async () => {
+  try { await startApp(); } catch (e) { logErr('startApp', e); dialog.showErrorBox('Juknisia gagal dibuka', String(e.stack || e)); app.quit(); }
+});
+
+async function startApp() {
+  await db.init(DATA());
+  if (migratedFrom) { try { const n = db.rewritePaths(migratedFrom, DATA()); logErr('info', `data dipindah dari ${migratedFrom}, ${n} path diperbarui`); } catch (e) { logErr('rewritePaths', e); } }
+  try { const n = db.resetStuck(); if (n) logErr('info', n + ' rekaman dengan status nyangkut dibereskan'); } catch (e) { logErr('resetStuck', e); }
+  fs.mkdirSync(SHOTS(), { recursive: true });
+  protocol.handle('lk', async (req) => {
+    const u = new URL(req.url);
+    const p = decodeURIComponent(u.searchParams.get('p') || '');
+    const resolved = path.resolve(p);
+    if (!resolved.startsWith(path.resolve(DATA())) || !fs.existsSync(resolved)) return new Response('not found', { status: 404 });
+    const res = await net.fetch(pathToFileURL(resolved).href);
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    headers.set('Cache-Control', 'no-cache');
+    return new Response(res.body, { status: res.status, headers });
+  });
+  createWindow();
+  logErr('info', 'jendela dibuat, data di ' + DATA() + ', browser ' + browserInfo().label);
+}
+
+app.on('window-all-closed', async () => {
+  if (recorder && recorder.active) await recorder.stop().catch(() => {});
+  db.saveNow();
+  app.quit();
+});
+
+const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...args) => {
+  try { return { ok: true, data: await fn(...args) }; }
+  catch (err) { console.error(ch, err); return { ok: false, error: err && err.message ? err.message : String(err) }; }
+});
+
+// ---------- umum ----------
+handle('app:info', () => ({
+  browser: browserInfo(),
+  dataDir: DATA(),
+  demoUrl: pathToFileURL(path.join(__dirname, '..', '..', 'demo', 'sinersia', 'login.html')).href,
+  version: app.getVersion()
+}));
+handle('settings:get', () => db.getSettings());
+handle('settings:set', (obj) => db.setSettings(obj));
+handle('ai:check', () => checkOllama(db.getSettings()));
+handle('shell:open', (p) => shell.openPath(p));
+handle('shell:show', (p) => shell.showItemInFolder(p));
+
+// ---------- buku & kerangka ----------
+handle('books:list', () => db.listBooks());
+handle('books:create', (title, subtitle) => {
+  const id = db.createBook(title, subtitle);
+  return db.listBooks().find((b) => b.id === id);
+});
+handle('books:update', (id, fields) => db.updateBook(id, fields));
+handle('books:delete', (id) => db.deleteBook(id));
+handle('tree:get', (bookId) => db.getTree(bookId));
+handle('node:add', (bookId, parentId, level, title) => db.addNode(bookId, parentId, level, title));
+handle('node:update', (id, fields) => db.updateNode(id, fields));
+handle('node:move', (id, dir) => db.moveNode(id, dir));
+handle('node:delete', (id) => db.deleteNode(id));
+// Impor kerangka dari teks (satu baris satu judul, contoh: "BAB II Menu HR Management", "2.1 Attendance", "2.1.2 Manual Adjustment")
+handle('tree:import', (bookId, text) => {
+  let bab = null; let sub = null; let count = 0;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    let m;
+    if ((m = line.match(/^BAB\s+[IVXLC\d]+\s*[.:-]?\s*(.*)$/i))) { bab = db.addNode(bookId, null, 1, m[1] || line); sub = null; count++; }
+    else if ((m = line.match(/^\d+\.\d+\.\d+\.?\s+(.*)$/))) {
+      if (!bab) bab = db.addNode(bookId, null, 1, 'Bab baru');
+      if (!sub) sub = db.addNode(bookId, bab, 2, 'Sub bab baru');
+      db.addNode(bookId, sub, 3, m[1]); count++;
+    } else if ((m = line.match(/^\d+\.\d+\.?\s+(.*)$/))) {
+      if (!bab) bab = db.addNode(bookId, null, 1, 'Bab baru');
+      sub = db.addNode(bookId, bab, 2, m[1]); count++;
+    }
+  }
+  return count;
+});
+
+// ---------- rekam ----------
+handle('rec:start', async (nodeId, startUrl) => {
+  if (busy) throw new Error('Masih ada proses lain yang berjalan.');
+  if (recorder && recorder.active) throw new Error('Perekaman lain masih berjalan.');
+  if (!/^(https?|file):/i.test(startUrl)) throw new Error('Alamat awal harus diawali http://, https://, atau file://');
+  db.setSettings({ last_url: startUrl });
+  const recId = db.createRecording(nodeId, startUrl);
+  db.updateNode(nodeId, { needs_update: 0, is_final: 0 });
+  recorder = new Recorder({ db, profileDir: PROFILE(), launchExtra: browserInfo().launchExtra });
+  recorder.on('step', (s) => send('rec:step', s));
+  recorder.on('closed', () => send('rec:closed', { recordingId: recId }));
+  recorder.on('paused', (p) => send('rec:paused', p));
+  recorder.on('stop-request', () => { send('rec:stop-request', {}); if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
+  const node = db.findNode(nodeId) || {};
+  try {
+    await recorder.start({ recordingId: recId, startUrl, number: node.number || '', title: node.title || '' });
+  } catch (e) {
+    db.updateRecording(recId, { status: 'failed', error: e.message });
+    recorder = null;
+    throw new Error('Browser gagal dibuka: ' + e.message.split('\n')[0]);
+  }
+  return { recordingId: recId, steps: db.listSteps(recId) };
+});
+handle('rec:section', (title) => (recorder ? recorder.addSection(title) : null));
+handle('rec:pause', (p) => (recorder ? recorder.setPaused(p) : false));
+handle('rec:stop', async () => {
+  if (!recorder) return null;
+  const id = await recorder.stop();
+  recorder = null;
+  return id;
+});
+handle('rec:cancel', async (recordingId) => {
+  if (recorder) { await recorder.stop(); recorder = null; }
+  if (recordingId) {
+    for (const s of db.listSteps(recordingId)) db.deleteStep(s.id);
+    db.updateRecording(recordingId, { status: 'failed', error: 'Dibatalkan' });
+  }
+  return true;
+});
+handle('rec:masked', (recordingId) => db.listSteps(recordingId).filter((s) => s.type === 'fill' && s.masked && !s.hidden).map((s) => ({ id: s.id, label: s.label })));
+
+// ---------- proses: replay bersih + tulis langkah ----------
+// status proses yang sedang berjalan, supaya bisa dibatalkan dari tampilan
+let job = null;
+function newJob() { job = { cancelled: false, ctx: null, abort: new AbortController() }; return job; }
+
+async function runReplay(recordingId, secrets) {
+  const st = db.getSettings();
+  return replay({
+    control: job || newJob(),
+    db, recordingId, profileDir: PROFILE(), shotsDir: SHOTS(),
+    launchExtra: browserInfo().launchExtra,
+    headless: st.replay_headless !== '0',
+    maskPatterns: st.mask_patterns !== '0',
+    secrets: secrets || {},
+    onProgress: (p) => send('proc:progress', { phase: 'replay', ...p })
+  });
+}
+
+handle('process:cancel', async () => {
+  if (!job) return false;
+  job.cancelled = true;
+  try { job.abort.abort(); } catch (_) {}
+  if (job.ctx) await job.ctx.close().catch(() => {});   // hentikan browser replay saat itu juga
+  return true;
+});
+
+handle('process:run', async (recordingId, opts = {}) => {
+  if (busy) throw new Error('Masih ada proses lain yang berjalan.');
+  busy = true;
+  const j = newJob();
+  try {
+    const rec = db.getRecording(recordingId);
+    const node = db.findNode(rec.node_id);
+    const rp = await runReplay(recordingId, opts.secrets);
+    if (j.cancelled) return { replay: rp, writer: null, nodeId: node.id, cancelled: true };
+    send('proc:progress', { phase: 'write', label: 'Menulis kalimat langkah…' });
+    const w = await writeSteps({ db, settings: db.getSettings(), recordingId, nodeTitle: node.title, keepEdited: true, signal: j.abort.signal, onProgress: (m) => send('proc:progress', { phase: 'write', label: m }) });
+    if (!node.intro) db.updateNode(node.id, { intro: w.intro });
+    return { replay: rp, writer: w, nodeId: node.id, cancelled: j.cancelled };
+  } finally {
+    busy = false;
+    job = null;
+  }
+});
+
+handle('replay:update', async (nodeId, opts = {}) => {
+  if (busy) throw new Error('Masih ada proses lain yang berjalan.');
+  const rec = db.latestRecording(nodeId);
+  if (!rec) throw new Error('Bagian ini belum pernah direkam.');
+  busy = true;
+  const j = newJob();
+  try {
+    const rp = await runReplay(rec.id, opts.secrets);
+    if (j.cancelled) return rp;
+    if (rp.ok) db.updateNode(nodeId, { needs_update: 0 });
+    // langkah yang belum punya teks (misal hasil rekam ulang) ditulis ulang
+    const missing = db.listSteps(rec.id).some((s) => s.type !== 'section' && !s.hidden && !s.text);
+    if (rp.ok && missing) {
+      const node = db.findNode(nodeId);
+      await writeSteps({ db, settings: db.getSettings(), recordingId: rec.id, nodeTitle: node.title, keepEdited: true });
+    }
+    return rp;
+  } finally {
+    busy = false;
+    job = null;
+  }
+});
+
+handle('ai:improve', async (stepId) => {
+  const s = db.getStep(stepId);
+  if (!s) throw new Error('Langkah tidak ditemukan.');
+  const rec = db.getRecording(s.recording_id);
+  const node = rec ? db.findNode(rec.node_id) : null;
+  return improveStep({ db, settings: db.getSettings(), recordingId: s.recording_id, stepId, nodeTitle: node ? node.title : '' });
+});
+handle('ai:rewrite', async (recordingId, nodeTitle, overwriteEdited) => {
+  if (busy) throw new Error('Masih ada proses lain yang berjalan.');
+  busy = true;
+  try {
+    return await writeSteps({ db, settings: db.getSettings(), recordingId, nodeTitle, keepEdited: !overwriteEdited, onProgress: (m) => send('proc:progress', { phase: 'write', label: m }) });
+  } finally {
+    busy = false;
+  }
+});
+
+// ---------- langkah (editor) ----------
+handle('steps:list', (recordingId) => db.listSteps(recordingId));
+handle('step:update', (id, fields) => db.updateStep(id, fields));
+handle('step:move', (id, dir) => db.moveStep(id, dir));
+handle('step:delete', (id) => db.deleteStep(id));
+handle('step:addSection', (beforeStepId, title) => db.insertSectionBefore(beforeStepId, title));
+handle('step:saveRendered', (id, dataUrl) => {
+  const s = db.getStep(id);
+  if (!s || !s.shot_path) throw new Error('Gambar asli tidak ada.');
+  const out = s.shot_path.replace(/\.png$/i, '') + `-r${Date.now()}.png`;
+  fs.writeFileSync(out, Buffer.from(dataUrl.split(',')[1], 'base64'));
+  if (s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
+  return db.updateStep(id, { rendered_path: out });
+});
+handle('step:clearRendered', (id) => {
+  const s = db.getStep(id);
+  if (s && s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
+  return db.updateStep(id, { rendered_path: '', redactions: [] });
+});
+
+// ---------- ekspor ----------
+handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
+  const st = db.getSettings();
+  const book = db.listBooks().find((b) => b.id === bookId);
+  const safe = book.title.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'Manual Book';
+  const ext = format === 'pdf' ? 'pdf' : 'docx';
+  const pick = await dialog.showSaveDialog(win, {
+    title: 'Simpan manual book',
+    defaultPath: path.join(app.getPath('documents'), `${safe}.${ext}`),
+    filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
+  });
+  if (pick.canceled || !pick.filePath) return null;
+  const scopeLabel = scope.type === 'bab' ? `Bab terpilih` : scope.type === 'final' ? 'Bagian final saja' : 'Seluruh buku';
+  if (format === 'pdf') {
+    let coverPdf = null;
+    try { coverPdf = await renderCoverPdf({ BrowserWindow, title: book.title, subtitle: book.subtitle }); } catch (e) { logErr('sampul PDF', e); }
+    const html = buildHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf });
+    const tmp = path.join(os.tmpdir(), `juknisia-${Date.now()}.html`);
+    fs.writeFileSync(tmp, html, 'utf8');
+    const pw = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+    await pw.loadFile(tmp);
+    const pdf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: '<div style="width:100%;text-align:center;font-size:9px;font-family:Times New Roman"><span class="pageNumber"></span></div>', margins: { marginType: 'custom', top: 1.18, bottom: 1.18, left: 1.57, right: 1.18 } });
+    pw.destroy();
+    let out = pdf;
+    if (coverPdf) {
+      // gabungkan: halaman sampul + isi
+      const merged = await PDFDocument.create();
+      for (const src of [coverPdf, pdf]) {
+        const d = await PDFDocument.load(src);
+        const pages = await merged.copyPages(d, d.getPageIndices());
+        pages.forEach((pg) => merged.addPage(pg));
+      }
+      merged.setTitle(book.title); merged.setCreator('Juknisia'); merged.setAuthor(st.user_name || '');
+      out = Buffer.from(await merged.save());
+    }
+    fs.writeFileSync(pick.filePath, out);
+    fs.unlink(tmp, () => {});
+  } else {
+    let coverPng = null;
+    try { coverPng = await renderCoverPng({ BrowserWindow, title: book.title, subtitle: book.subtitle }); } catch (e) { logErr('sampul docx', e); }
+    await exportDocx({ db, bookId, scope, filePath: pick.filePath, userName: st.user_name, watermark, toc, coverPng });
+  }
+  db.logExport(bookId, ext, scopeLabel, st.user_name, pick.filePath);
+  return { filePath: pick.filePath };
+});
+handle('export:list', (bookId) => db.listExports(bookId));

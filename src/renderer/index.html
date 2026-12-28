@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' lk: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+  <title>Juknisia</title>
+  <link rel="icon" href="assets/juknisia-favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="logo"><img src="assets/juknisia-logo.svg" alt="Juknisia"></div>
+      <nav id="nav"></nav>
+      <div class="side-foot" id="side-foot"></div>
+    </aside>
+    <div class="main">
+      <header class="top">
+        <div class="crumb" id="crumb"></div>
+        <input class="search" id="search" placeholder="Cari bagian atau langkah…">
+        <div class="avatar" id="avatar">RA</div>
+      </header>
+      <main id="view"></main>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

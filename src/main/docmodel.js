@@ -1,0 +1,83 @@
+// Menyusun isi buku (kerangka + langkah) menjadi satu struktur yang dipakai
+// oleh ekspor .docx dan PDF, termasuk penomoran gambar otomatis per bab.
+const fs = require('fs');
+
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+
+function buildDocModel(db, bookId, scope = { type: 'all' }) {
+  const book = db.listBooks().find((b) => b.id === bookId);
+  if (!book) throw new Error('Buku tidak ditemukan.');
+  const tree = db.getTree(bookId);
+
+  let allowed = new Set(tree.map((n) => n.id));
+  if (scope.type === 'bab' && scope.babId) {
+    allowed = new Set();
+    let inside = false;
+    for (const n of tree) {
+      if (n.level === 1) inside = n.id === scope.babId;
+      if (inside) allowed.add(n.id);
+    }
+  }
+  if (scope.type === 'final') {
+    const keep = new Set();
+    const byId = Object.fromEntries(tree.map((n) => [n.id, n]));
+    for (const n of tree) {
+      if (n.level === 3 && n.status === 'final') {
+        let cur = n;
+        while (cur) { keep.add(cur.id); cur = cur.parent_id ? byId[cur.parent_id] : null; }
+      }
+    }
+    allowed = keep;
+  }
+
+  const items = [];
+  const figCount = {};
+  let stats = { parts: 0, images: 0, drafts: 0 };
+
+  for (const n of tree) {
+    if (!allowed.has(n.id)) continue;
+    if (n.level === 1) { items.push({ kind: 'bab', label: n.label, title: n.title, babIndex: n.bab_index }); continue; }
+    if (n.level === 2) { items.push({ kind: 'sub', number: n.number, title: n.title }); continue; }
+
+    const part = { kind: 'part', number: n.number, title: n.title, intro: n.intro || '', status: n.status, groups: [] };
+    stats.parts++;
+    if (n.status !== 'final') stats.drafts++;
+    const rec = n.recording;
+    if (rec) {
+      const steps = db.listSteps(rec.id);
+      let group = { title: '', steps: [] };
+      let letter = 0;
+      for (const s of steps) {
+        if (s.type === 'section') {
+          if (group.steps.length || group.title) part.groups.push(group);
+          group = { title: `${LETTERS[letter++] || '-'}. ${s.section_title}`, steps: [] };
+          continue;
+        }
+        if (s.hidden) continue;
+        const img = [s.rendered_path, s.shot_path].find((p) => p && fs.existsSync(p)) || '';
+        let figNo = '';
+        if (img) {
+          const b = n.bab_index || 0;
+          figCount[b] = (figCount[b] || 0) + 1;
+          figNo = `${b}.${figCount[b]}`;
+          stats.images++;
+        }
+        group.steps.push({ n: group.steps.length + 1, text: s.text || s.label, caption: s.caption || '', image: img, figNo });
+      }
+      if (group.steps.length || group.title) part.groups.push(group);
+    }
+    items.push(part);
+  }
+  return { book, items, stats };
+}
+
+// Ukuran PNG dibaca dari header file (tanpa library tambahan).
+function pngSize(file) {
+  const fd = fs.openSync(file, 'r');
+  const buf = Buffer.alloc(24);
+  fs.readSync(fd, buf, 0, 24, 0);
+  fs.closeSync(fd);
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+module.exports = { buildDocModel, pngSize };

@@ -1,0 +1,16 @@
+# dependensi (dipasang ulang lewat npm install / jalankan.bat)
+node_modules/
+
+# log lokal
+log-*.txt
+*.log
+
+# hasil tes & ekspor
+test-output/
+*.docx
+*.pdf
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

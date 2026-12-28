@@ -1,0 +1,401 @@
+// Penyimpanan data Juknisia memakai SQLite (sql.js, tanpa modul native).
+// File database disimpan di folder data aplikasi, jadi semua data tetap di laptop.
+const fs = require('fs');
+const path = require('path');
+const initSqlJs = require('sql.js');
+
+let SQL = null;
+let db = null;
+let dbFile = null;
+let saveTimer = null;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS books (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  subtitle TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS nodes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  book_id INTEGER NOT NULL,
+  parent_id INTEGER,
+  level INTEGER NOT NULL,          -- 1 = BAB, 2 = sub bab, 3 = bagian (yang direkam)
+  title TEXT NOT NULL,
+  intro TEXT DEFAULT '',
+  sort INTEGER DEFAULT 0,
+  is_final INTEGER DEFAULT 0,
+  needs_update INTEGER DEFAULT 0,
+  updated_at TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS recordings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id INTEGER NOT NULL,
+  start_url TEXT,
+  status TEXT DEFAULT 'recording',  -- recording | processing | ready | failed
+  error TEXT DEFAULT '',
+  failed_step INTEGER,
+  created_at TEXT DEFAULT (datetime('now','localtime')),
+  replayed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS steps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recording_id INTEGER NOT NULL,
+  sort INTEGER NOT NULL,
+  type TEXT NOT NULL,               -- click | fill | select | check | navigate | section
+  label TEXT DEFAULT '',
+  role TEXT DEFAULT '',
+  selectors TEXT DEFAULT '[]',
+  value TEXT DEFAULT '',
+  masked INTEGER DEFAULT 0,
+  url TEXT DEFAULT '',
+  page_title TEXT DEFAULT '',
+  bbox TEXT DEFAULT '',
+  section_title TEXT DEFAULT '',
+  text TEXT DEFAULT '',
+  caption TEXT DEFAULT '',
+  ai INTEGER DEFAULT 0,
+  edited INTEGER DEFAULT 0,
+  hidden INTEGER DEFAULT 0,
+  shot_path TEXT DEFAULT '',
+  rendered_path TEXT DEFAULT '',
+  redactions TEXT DEFAULT '[]',
+  status TEXT DEFAULT '',
+  error TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS exports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  book_id INTEGER NOT NULL,
+  format TEXT,
+  scope TEXT,
+  exported_by TEXT,
+  file_path TEXT,
+  created_at TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+`;
+
+const DEFAULT_SETTINGS = {
+  user_name: 'Rafid',
+  ollama_url: 'http://127.0.0.1:11434',
+  ollama_model: 'qwen2.5:7b',
+  ai_mode: 'auto',            // auto = coba Ollama, kalau gagal pakai template | template = tanpa AI
+  replay_headless: '1',
+  last_url: '',
+  mask_patterns: '1',
+  browser: 'chrome'
+};
+
+async function init(dataDir) {
+  if (db) return db;
+  fs.mkdirSync(dataDir, { recursive: true });
+  dbFile = path.join(dataDir, 'langkah.sqlite');
+  SQL = await initSqlJs({ locateFile: (f) => require.resolve('sql.js/dist/' + f) });
+  db = fs.existsSync(dbFile) ? new SQL.Database(fs.readFileSync(dbFile)) : new SQL.Database();
+  db.exec(SCHEMA);
+  // migrasi ringan untuk database lama
+  try { db.exec("ALTER TABLE steps ADD COLUMN context TEXT DEFAULT ''"); } catch (_) {}
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+    run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', [k, v], false);
+  }
+  saveNow();
+  return db;
+}
+
+function saveNow() {
+  if (!db || !dbFile) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const data = Buffer.from(db.export());
+  const tmp = dbFile + '.tmp';
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, dbFile);
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 250);
+}
+
+function all(sql, params = []) {
+  const st = db.prepare(sql);
+  st.bind(params);
+  const rows = [];
+  while (st.step()) rows.push(st.getAsObject());
+  st.free();
+  return rows;
+}
+
+function get(sql, params = []) {
+  return all(sql, params)[0] || null;
+}
+
+function run(sql, params = [], save = true) {
+  db.run(sql, params);
+  const id = get('SELECT last_insert_rowid() AS id').id;
+  if (save) scheduleSave();
+  return id;
+}
+
+// ---------- settings ----------
+function getSettings() {
+  const out = {};
+  for (const r of all('SELECT key, value FROM settings')) out[r.key] = r.value;
+  return out;
+}
+function setSettings(obj) {
+  for (const [k, v] of Object.entries(obj)) {
+    run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [k, String(v ?? '')], false);
+  }
+  scheduleSave();
+  return getSettings();
+}
+
+// ---------- books & nodes ----------
+function listBooks() {
+  return all('SELECT * FROM books ORDER BY id');
+}
+function createBook(title, subtitle = '') {
+  return run('INSERT INTO books (title, subtitle) VALUES (?, ?)', [title, subtitle]);
+}
+function updateBook(id, fields) {
+  const b = get('SELECT * FROM books WHERE id = ?', [id]);
+  if (!b) return null;
+  run('UPDATE books SET title = ?, subtitle = ? WHERE id = ?', [fields.title ?? b.title, fields.subtitle ?? b.subtitle, id]);
+  return get('SELECT * FROM books WHERE id = ?', [id]);
+}
+function deleteBook(id) {
+  const nodeIds = all('SELECT id FROM nodes WHERE book_id = ?', [id]).map((r) => r.id);
+  for (const nid of nodeIds) deleteNodeData(nid);
+  run('DELETE FROM nodes WHERE book_id = ?', [id], false);
+  run('DELETE FROM exports WHERE book_id = ?', [id], false);
+  run('DELETE FROM books WHERE id = ?', [id]);
+}
+
+function addNode(bookId, parentId, level, title) {
+  const max = get('SELECT COALESCE(MAX(sort), 0) AS m FROM nodes WHERE book_id = ? AND COALESCE(parent_id, 0) = ?', [bookId, parentId || 0]).m;
+  return run('INSERT INTO nodes (book_id, parent_id, level, title, sort) VALUES (?, ?, ?, ?, ?)', [bookId, parentId || null, level, title, max + 1]);
+}
+function updateNode(id, fields) {
+  const n = get('SELECT * FROM nodes WHERE id = ?', [id]);
+  if (!n) return null;
+  const next = { ...n, ...fields };
+  run(
+    `UPDATE nodes SET title = ?, intro = ?, is_final = ?, needs_update = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+    [next.title, next.intro || '', next.is_final ? 1 : 0, next.needs_update ? 1 : 0, id]
+  );
+  return get('SELECT * FROM nodes WHERE id = ?', [id]);
+}
+function moveNode(id, dir) {
+  const n = get('SELECT * FROM nodes WHERE id = ?', [id]);
+  if (!n) return;
+  const sibs = all('SELECT * FROM nodes WHERE book_id = ? AND COALESCE(parent_id,0) = ? ORDER BY sort, id', [n.book_id, n.parent_id || 0]);
+  const i = sibs.findIndex((s) => s.id === id);
+  const j = i + (dir < 0 ? -1 : 1);
+  if (j < 0 || j >= sibs.length) return;
+  [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
+  sibs.forEach((s, k) => run('UPDATE nodes SET sort = ? WHERE id = ?', [k + 1, s.id], false));
+  scheduleSave();
+}
+function deleteNodeData(nodeId) {
+  for (const r of all('SELECT id FROM recordings WHERE node_id = ?', [nodeId])) {
+    run('DELETE FROM steps WHERE recording_id = ?', [r.id], false);
+  }
+  run('DELETE FROM recordings WHERE node_id = ?', [nodeId], false);
+}
+function deleteNode(id) {
+  const kids = all('SELECT id FROM nodes WHERE parent_id = ?', [id]);
+  for (const k of kids) deleteNode(k.id);
+  deleteNodeData(id);
+  run('DELETE FROM nodes WHERE id = ?', [id]);
+}
+
+function latestRecording(nodeId) {
+  return get('SELECT * FROM recordings WHERE node_id = ? ORDER BY id DESC LIMIT 1', [nodeId]);
+}
+
+// Saat aplikasi baru dibuka tidak ada proses yang berjalan, jadi status "processing"/"recording"
+// yang tersisa pasti sisa proses yang terhenti (misal aplikasi ditutup saat replay). Bereskan.
+// Setelah folder data dipindah, perbarui lokasi screenshot yang tersimpan di database
+function rewritePaths(oldPrefix, newPrefix) {
+  const rows = all("SELECT id, shot_path, rendered_path FROM steps WHERE shot_path LIKE ? OR rendered_path LIKE ?", [oldPrefix + '%', oldPrefix + '%']);
+  for (const r of rows) {
+    const fix = (s) => (s && s.startsWith(oldPrefix) ? newPrefix + s.slice(oldPrefix.length) : s);
+    run('UPDATE steps SET shot_path = ?, rendered_path = ? WHERE id = ?', [fix(r.shot_path), fix(r.rendered_path), r.id], false);
+  }
+  if (rows.length) saveNow();
+  return rows.length;
+}
+
+function resetStuck() {
+  const stuck = all("SELECT * FROM recordings WHERE status IN ('processing', 'recording')");
+  for (const r of stuck) {
+    const c = get("SELECT COUNT(*) AS n, SUM(CASE WHEN shot_path != '' THEN 1 ELSE 0 END) AS s FROM steps WHERE recording_id = ? AND type != 'section'", [r.id]);
+    if (c.n && c.s) run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', ['ready', '', r.id], false);
+    else if (c.n) run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', ['failed', 'Proses sebelumnya terhenti. Klik Perbarui screenshot untuk mengulang.', r.id], false);
+    else run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', ['failed', 'Rekaman kosong.', r.id], false);
+  }
+  if (stuck.length) saveNow();
+  return stuck.length;
+}
+
+function nodeStatus(n) {
+  if (n.level !== 3) return null;
+  const rec = latestRecording(n.id);
+  if (!rec) return 'belum';
+  if (rec.status === 'failed') return 'gagal';
+  if (rec.status === 'processing' || rec.status === 'recording') return 'proses';
+  if (n.needs_update) return 'update';
+  if (n.is_final) return 'final';
+  return 'draf';
+}
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
+
+// Kerangka lengkap + penomoran otomatis (BAB II, 2.1, 2.1.2)
+function getTree(bookId) {
+  const nodes = all('SELECT * FROM nodes WHERE book_id = ? ORDER BY sort, id', [bookId]);
+  const byParent = {};
+  for (const n of nodes) (byParent[n.parent_id || 0] ||= []).push(n);
+  const out = [];
+  const walk = (parentId, prefix) => {
+    (byParent[parentId] || []).forEach((n, i) => {
+      const k = i + 1;
+      const number = n.level === 1 ? String(k) : `${prefix}.${k}`;
+      const rec = n.level === 3 ? latestRecording(n.id) : null;
+      const stepCount = rec ? get(`SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0`, [rec.id]).c : 0;
+      out.push({
+        ...n,
+        number,
+        label: n.level === 1 ? `BAB ${ROMAN[k] || k}` : number,
+        bab_index: n.level === 1 ? k : null,
+        status: nodeStatus(n),
+        recording: rec,
+        step_count: stepCount
+      });
+      walk(n.id, number);
+    });
+  };
+  walk(0, '');
+  // isi bab_index untuk node turunan
+  let cur = null;
+  for (const n of out) {
+    if (n.level === 1) cur = n.bab_index;
+    else n.bab_index = cur;
+  }
+  return out;
+}
+
+function findNode(id) {
+  const n = get('SELECT * FROM nodes WHERE id = ?', [id]);
+  if (!n) return null;
+  return getTree(n.book_id).find((x) => x.id === id) || null;
+}
+
+// ---------- recordings & steps ----------
+function createRecording(nodeId, startUrl) {
+  return run('INSERT INTO recordings (node_id, start_url, status) VALUES (?, ?, ?)', [nodeId, startUrl, 'recording']);
+}
+function updateRecording(id, fields) {
+  const r = get('SELECT * FROM recordings WHERE id = ?', [id]);
+  if (!r) return null;
+  const n = { ...r, ...fields };
+  run('UPDATE recordings SET start_url = ?, status = ?, error = ?, failed_step = ?, replayed_at = ? WHERE id = ?', [
+    n.start_url, n.status, n.error || '', n.failed_step ?? null, n.replayed_at || null, id
+  ]);
+  return get('SELECT * FROM recordings WHERE id = ?', [id]);
+}
+function getRecording(id) {
+  return get('SELECT * FROM recordings WHERE id = ?', [id]);
+}
+
+const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context'];
+
+function normStep(s) {
+  const o = {};
+  for (const f of STEP_FIELDS) {
+    if (s[f] === undefined) continue;
+    let v = s[f];
+    if (['selectors', 'bbox', 'redactions', 'context'].includes(f) && typeof v !== 'string') v = JSON.stringify(v);
+    if (typeof v === 'boolean') v = v ? 1 : 0;
+    o[f] = v;
+  }
+  return o;
+}
+
+function addStep(recordingId, step) {
+  const s = normStep(step);
+  if (s.sort === undefined) {
+    s.sort = get('SELECT COALESCE(MAX(sort), 0) AS m FROM steps WHERE recording_id = ?', [recordingId]).m + 1;
+  }
+  const keys = Object.keys(s);
+  return run(`INSERT INTO steps (recording_id, ${keys.join(', ')}) VALUES (?, ${keys.map(() => '?').join(', ')})`, [recordingId, ...keys.map((k) => s[k])]);
+}
+function updateStep(id, fields) {
+  const s = normStep(fields);
+  const keys = Object.keys(s);
+  if (!keys.length) return getStep(id);
+  run(`UPDATE steps SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => s[k]), id]);
+  return getStep(id);
+}
+function parseStep(r) {
+  if (!r) return r;
+  return {
+    ...r,
+    selectors: safeJson(r.selectors, []),
+    bbox: safeJson(r.bbox, null),
+    redactions: safeJson(r.redactions, []),
+    context: safeJson(r.context, null)
+  };
+}
+function safeJson(v, d) {
+  try { return v ? JSON.parse(v) : d; } catch { return d; }
+}
+function getStep(id) {
+  return parseStep(get('SELECT * FROM steps WHERE id = ?', [id]));
+}
+function listSteps(recordingId) {
+  return all('SELECT * FROM steps WHERE recording_id = ? ORDER BY sort, id', [recordingId]).map(parseStep);
+}
+function deleteStep(id) {
+  run('DELETE FROM steps WHERE id = ?', [id]);
+}
+function moveStep(id, dir) {
+  const s = get('SELECT * FROM steps WHERE id = ?', [id]);
+  if (!s) return;
+  const sibs = all('SELECT id FROM steps WHERE recording_id = ? ORDER BY sort, id', [s.recording_id]);
+  const i = sibs.findIndex((x) => x.id === id);
+  const j = i + (dir < 0 ? -1 : 1);
+  if (j < 0 || j >= sibs.length) return;
+  [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
+  sibs.forEach((x, k) => run('UPDATE steps SET sort = ? WHERE id = ?', [k + 1, x.id], false));
+  scheduleSave();
+}
+function insertSectionBefore(stepId, title) {
+  const s = get('SELECT * FROM steps WHERE id = ?', [stepId]);
+  if (!s) return null;
+  run('UPDATE steps SET sort = sort + 1 WHERE recording_id = ? AND sort >= ?', [s.recording_id, s.sort], false);
+  return addStep(s.recording_id, { sort: s.sort, type: 'section', section_title: title });
+}
+
+// ---------- exports ----------
+function logExport(bookId, format, scope, by, filePath) {
+  return run('INSERT INTO exports (book_id, format, scope, exported_by, file_path) VALUES (?, ?, ?, ?, ?)', [bookId, format, scope, by, filePath]);
+}
+function listExports(bookId) {
+  return all('SELECT * FROM exports WHERE book_id = ? ORDER BY id DESC LIMIT 50', [bookId]);
+}
+
+module.exports = {
+  init, saveNow,
+  getSettings, setSettings,
+  listBooks, createBook, updateBook, deleteBook,
+  addNode, updateNode, moveNode, deleteNode, getTree, findNode, latestRecording, resetStuck, rewritePaths,
+  createRecording, updateRecording, getRecording,
+  addStep, updateStep, getStep, listSteps, deleteStep, moveStep, insertSectionBefore,
+  logExport, listExports,
+  ROMAN
+};

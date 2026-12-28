@@ -1,0 +1,24 @@
+{
+  "name": "juknisia",
+  "version": "0.1.0",
+  "description": "Juknisia: rekam alur kerja di aplikasi web, jadikan manual book otomatis (.docx / PDF). Semua data tetap di laptop.",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "setup": "npm install && npx playwright install chromium",
+    "test:core": "node test/core.test.js"
+  },
+  "author": "Rafid Abdan Syakur",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "docx": "^9.0.2",
+    "pdf-lib": "^1.17.1",
+    "playwright": "^1.48.0",
+    "sql.js": "^1.11.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  },
+  "productName": "Juknisia"
+}

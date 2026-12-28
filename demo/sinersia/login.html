@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="utf-8"><title>Login | Sinersia Demo</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="login">
+  <form class="card" id="f">
+    <h1>Sinersia ERP</h1>
+    <p>Versi demo untuk mencoba Juknisia. Pakai akun apa saja.</p>
+    <label for="username">Username</label>
+    <input id="username" name="username" placeholder="mis. rafid" autocomplete="off">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" placeholder="••••••">
+    <button class="btn block" type="submit" data-testid="btn-login">Masuk</button>
+    <div class="err" id="err"></div>
+  </form>
+</div>
+<script>
+  document.getElementById('f').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = document.getElementById('username').value.trim();
+    const p = document.getElementById('password').value;
+    if (!u || !p) { document.getElementById('err').textContent = 'Username dan password wajib diisi.'; return; }
+    try { localStorage.setItem('demo_user', u); } catch (_) {}
+    location.href = 'attendance.html';
+  });
+</script>
+</body>
+</html>

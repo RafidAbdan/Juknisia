@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="utf-8"><title>Manual Adjustment | Sinersia Demo</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">SINERSIA</div>
+    <a href="#">Dashboard</a>
+    <a href="#">HR Management</a>
+    <a href="#">Attendance</a>
+    <a href="#" class="sub">Attendance Data</a>
+    <a href="attendance.html" class="sub active">Manual Adjustment</a>
+    <a href="#" class="sub">Sick Leave</a>
+    <a href="#">Permission</a>
+  </aside>
+  <main>
+    <div class="head">
+      <div><h1>Manual Adjustment</h1><div class="crumb">HR Management / Attendance / Manual Adjustment</div></div>
+      <button class="btn" id="btn-new">+ New Request</button>
+    </div>
+    <table>
+      <thead><tr><th>No</th><th>Employee Name</th><th>Email</th><th>Date</th><th>Time In</th><th>Time Out</th><th>Type</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+</div>
+
+<div class="modal-bg" id="modal">
+  <form class="modal" id="form">
+    <h2>New Request</h2>
+    <label for="employee">Employee Name <span style="color:#E5484D">*</span></label>
+    <input id="employee" name="employee" placeholder="Nama pegawai">
+    <label for="date">Date</label>
+    <input id="date" name="date" type="date">
+    <div class="row">
+      <div><label for="timein">Time In</label><input id="timein" name="timein" type="time"></div>
+      <div><label for="timeout">Time Out</label><input id="timeout" name="timeout" type="time"></div>
+    </div>
+    <label for="type">Type <span style="color:#E5484D">*</span></label>
+    <select id="type" name="type"><option>Full Day</option><option>Half Day</option><option>Overtime</option></select>
+    <label for="attach">Attachment</label>
+    <input id="attach" name="attach" type="file">
+    <label class="check"><input type="checkbox" id="agree" name="agree"> Saya menyatakan data ini benar</label>
+    <div class="actions">
+      <button type="button" class="btn ghost" id="btn-cancel">Batal</button>
+      <button type="submit" class="btn">Request</button>
+    </div>
+  </form>
+</div>
+<div class="toast" id="toast">Request berhasil dikirim</div>
+
+<script>
+  const data = [
+    ['Andi Pratama', 'andi.pratama@contoh.co.id', '18/12/2026', '08:00', '17:10', 'Half Day', 'Approved'],
+    ['Siti Rahma', 'siti.rahma@contoh.co.id', '17/12/2026', '08:01', '17:11', 'Full Day', 'Pending'],
+    ['Budi Santoso', 'budi.s@contoh.co.id', '16/12/2026', '08:02', '17:12', 'Full Day', 'Approved'],
+    ['Dewi Lestari', 'dewi.l@contoh.co.id', '15/12/2026', '08:03', '17:13', 'Half Day', 'Pending']
+  ];
+  function render() {
+    document.getElementById('rows').innerHTML = data.map((r, i) =>
+      `<tr><td>${i + 1}</td><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td>${r[5]}</td><td><span class="pill ${r[6] === 'Approved' ? 'ok' : 'wait'}">${r[6]}</span></td></tr>`).join('');
+  }
+  render();
+  const modal = document.getElementById('modal');
+  document.getElementById('btn-new').onclick = () => modal.classList.add('show');
+  document.getElementById('btn-cancel').onclick = () => modal.classList.remove('show');
+  document.getElementById('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!document.getElementById('agree').checked) { alert('Centang pernyataan dulu.'); return; }
+    const v = (id) => document.getElementById(id).value || '-';
+    data.unshift([v('employee'), '-', v('date'), v('timein'), v('timeout'), v('type'), 'Pending']);
+    render();
+    modal.classList.remove('show');
+    const t = document.getElementById('toast'); t.style.display = 'block'; setTimeout(() => (t.style.display = 'none'), 1800);
+  });
+</script>
+</body>
+</html>

@@ -441,6 +441,7 @@ function viewRecord(v) {
       <span class="rec-badge ${S.rec.paused ? 'paused' : ''}"><span class="dot"></span>${S.rec.paused ? 'JEDA' : 'MEREKAM'} · <span id="clock">00:00</span></span>
       <h1>${esc(n.number)} ${esc(n.title)}</h1>
       <p class="muted" style="max-width:600px;line-height:1.6">Browser rekaman sudah terbuka. Kerjakan submenu ini seperti biasa: klik menu, isi formulir, simpan. Kontrol rekam ada di bawah halaman browser, jadi kamu tidak perlu bolak-balik ke jendela ini.</p>
+      ${S.rec.iframe ? '<div class="hint warn-box" style="margin-bottom:14px"><b>Ada klik di dalam iframe</b>Klik itu tidak ikut terekam. Tambahkan nanti lewat “+ Langkah manual” di editor.</div>' : ''}
       <div class="tips">
         <div><b>+ Bagian baru</b>Klik setiap pindah fitur, jadi poin a, b, c di dokumen.</div>
         <div><b>Password aman</b>Isinya tidak pernah disimpan, diminta lagi saat replay.</div>
@@ -1188,6 +1189,7 @@ async function init() {
   };
   api.on('rec:step', (s) => { if (!S.rec) return; S.rec.steps.push(s); if (S.view === 'record') render(); });
   api.on('rec:paused', (p) => { if (!S.rec) return; S.rec.paused = p; if (S.view === 'record') render(); });
+  api.on('rec:iframe', () => { if (!S.rec) return; S.rec.iframe = true; if (S.view === 'record') render(); });
   api.on('rec:stop-request', () => finishRecording());
   api.on('rec:closed', () => { if (S.rec) { toast('Browser ditutup, rekaman diselesaikan.'); finishRecording(); } });
   api.on('proc:progress', (p) => {

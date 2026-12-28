@@ -95,6 +95,7 @@ class Recorder extends EventEmitter {
     if (c.type === 'state') return this.state();
     if (c.type === 'section' && c.title) this.addSection(String(c.title).slice(0, 120));
     if (c.type === 'pause') { this.setPaused(!this.paused); this.emit('paused', this.paused); }
+    if (c.type === 'iframe' && !this.paused && !this.meta.iframe) { this.meta.iframe = true; this.emit('iframe'); this._push(); }
     if (c.type === 'stop') this.emit('stop-request');
     return true;
   }

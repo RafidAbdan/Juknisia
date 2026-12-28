@@ -3,7 +3,14 @@
 // lewat fungsi window.__langkahEvent yang dibuka oleh Playwright (exposeBinding).
 module.exports = String.raw`
 (() => {
-  if (window.top !== window) return;           // hanya frame utama
+  if (window.top !== window) {
+    // isi iframe belum bisa direkam: cukup beri tahu sekali supaya langkahnya tidak hilang diam-diam
+    if (window.__langkahFrame) return;
+    window.__langkahFrame = true;
+    let sudah = false;
+    document.addEventListener('click', (e) => { if (sudah || !e.isTrusted) return; sudah = true; try { window.__langkahControl && window.__langkahControl({ type: 'iframe' }); } catch (_) {} }, true);
+    return;
+  }
   if (window.__langkahRecorder) return;
   window.__langkahRecorder = true;
 
@@ -151,7 +158,7 @@ module.exports = String.raw`
   // Kontrol rekam melayang (bar bawah + panel langkah). Ada di dalam shadow DOM supaya tidak
   // bentrok dengan CSS aplikasi, tidak ikut terekam, dan tidak muncul di screenshot hasil replay.
   const ctl = (c) => { try { return window.__langkahControl ? window.__langkahControl(c) : Promise.resolve(null); } catch (_) { return Promise.resolve(null); } };
-  let ST = null; let root = null; let timer = null; let busy = false;
+  let ST = null; let root = null; let timer = null; let busy = false; let tutupWarn = false;
   // panel langkah tertutup secara default supaya tidak menutupi tombol aplikasi; posisi panel & bar
   // bisa digeser dan diingat selama tab terbuka
   const mem = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem('__jk_' + k)); sessionStorage.setItem('__jk_' + k, JSON.stringify(v)); } catch (_) { return null; } };
@@ -164,6 +171,7 @@ module.exports = String.raw`
     '.who{min-width:150px;margin-right:6px}.who b{display:block;font-size:13px}.who span{font-size:11.5px;color:#98A2B3}' +
     'button{border:0;border-radius:12px;height:38px;padding:0 16px;font-size:13px;font-weight:600;cursor:pointer;background:#13644D;color:#fff}button:hover{filter:brightness(1.15)}button.go{background:#2FC98C;color:#0A4A38;padding:0 26px}' +
     'input{height:38px;border-radius:12px;border:0;padding:0 12px;font-size:13px;width:230px;outline:none;color:#101828}' +
+    '.warn{position:fixed;left:50%;top:14px;transform:translateX(-50%);max-width:560px;background:#FFF4DF;color:#8A5300;border:1px solid #F5A524;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.45;display:flex;gap:12px;align-items:center;z-index:2147483647}.warn button{height:30px;padding:0 12px;flex:none}' +
     '.panel{position:fixed;right:18px;bottom:90px;width:330px;max-height:min(44vh,420px);display:flex;flex-direction:column;background:#fff;border:1px solid #EAECF0;border-radius:14px;box-shadow:0 10px 28px rgba(16,24,40,.18);z-index:2147483646;color:#101828;overflow:hidden}' +
     '.ph{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #EAECF0;font-size:13px;font-weight:700;cursor:grab;user-select:none}.who{cursor:grab;user-select:none}.grip{color:#98A2B3;margin-right:6px;font-size:12px}.ph span{color:#667085}' +
     '.pl{overflow:auto;padding:6px 10px 10px}.it{display:flex;gap:10px;align-items:flex-start;padding:6px 4px;font-size:12.5px}.n{width:20px;height:20px;border-radius:50%;border:1px solid #D0D5DD;display:grid;place-items:center;font-size:10px;color:#667085;flex:none}' +
@@ -188,6 +196,7 @@ module.exports = String.raw`
       ? '<div class="sec">' + 'abcdefghijklmnopqrstuvwxyz'[sec++] + '. ' + esc(s.section_title) + '</div>'
       : '<div class="it' + (i === lastIdx ? ' last' : '') + '"><span class="n">' + (++k) + '</span><span>' + esc(desc(s)) + '</span></div>').join('');
     root.innerHTML = '<style>' + CSS + '</style>' +
+      (ST.iframe && !tutupWarn ? '<div class="warn"><span>Bagian halaman ini ada di dalam iframe, jadi klik di sana tidak ikut terekam. Tambahkan nanti lewat “+ Langkah manual” di editor.</span><button id="w-x">Mengerti</button></div>' : '') +
       '<div class="panel" id="pn"><div class="ph" id="tg"><span style="color:#101828"><span class="grip">⠿</span>Langkah terekam</span><span>' + k + (collapsed ? ' ▴' : ' ▾') + '</span></div>' +
       (collapsed ? '' : '<div class="pl" id="pl">' + (items || '<div class="emp">Belum ada langkah. Mulai klik di halaman ini.</div>') + '</div>') + '</div>' +
       '<div class="bar' + (ST.paused ? ' paused' : '') + '" id="br"><span class="dot"></span><div class="who" id="who" title="Seret untuk memindahkan"><b>' + (ST.paused ? 'Jeda ' : 'Merekam ') + esc(ST.number) + '</b><span>' + esc(ST.title) + ' · <span id="clk">00:00</span></span></div>' +
@@ -216,6 +225,7 @@ module.exports = String.raw`
         addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true);
       }, true);
     };
+    if ($('w-x')) $('w-x').onclick = () => { tutupWarn = true; draw(false); };
     place();
     drag($('tg'), $('pn'), 'p', () => { collapsed = !collapsed; mem('collapsed', collapsed); draw(false); });
     drag($('who'), $('br'), 'b');
@@ -236,7 +246,7 @@ module.exports = String.raw`
     clock();
   }
   let lastSig = '';
-  window.__langkahUpdate = (st) => { const sig = JSON.stringify([st.paused, (st.steps || []).length]); const adding = root && root.getElementById('sec-in'); ST = st; if (!adding && sig !== lastSig) { lastSig = sig; draw(false); } };
+  window.__langkahUpdate = (st) => { const sig = JSON.stringify([st.paused, (st.steps || []).length, st.iframe]); const adding = root && root.getElementById('sec-in'); ST = st; if (!adding && sig !== lastSig) { lastSig = sig; draw(false); } };
   function mount() {
     if (document.getElementById('__langkah_badge') || !document.body) return;
     const host = document.createElement('div');

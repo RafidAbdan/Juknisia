@@ -255,6 +255,7 @@ handle('rec:start', async (nodeId, startUrl) => {
   recorder.on('step', (s) => send('rec:step', s));
   recorder.on('closed', () => send('rec:closed', { recordingId: recId }));
   recorder.on('paused', (p) => send('rec:paused', p));
+  recorder.on('iframe', () => send('rec:iframe', {}));
   recorder.on('stop-request', () => { send('rec:stop-request', {}); if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
   const node = db.findNode(nodeId) || {};
   try {

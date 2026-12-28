@@ -47,6 +47,25 @@ async function buka() {
 const denganApp = (fn) => async () => { const h = await buka(); try { await fn(h); } finally { if (h.proc.exitCode === null) h.proc.kill('SIGKILL'); } };
 const BLUR = [{ x: 5, y: 5, w: 40, h: 30 }];
 
+// ---------------------------------------------------------------- 2
+tes(2, 'rekaman baru yang gagal bisa dicoba lagi atau dibuang, status Final isi lama tetap', denganApp(async (h) => {
+  const s = await server({ '/': '<button id="a">Lihat</button>' });
+  try {
+    const lama = await h.isi([{ ...L.buka(s.url + '/'), gambar: 1 }]);
+    await h.call('node:update', lama.node, { is_final: 1 });
+    const baru = await h.isi([L.buka(s.url + '/'), L.klik('tidakada', 'Lihat', { danger: 0 })]);
+    const cek = async () => { const n = (await h.call('tree:get', lama.book)).find((x) => x.id === lama.node); ok(n.status === 'final' && n.recording.id === lama.rec, `isi lama berubah: ${n.status}`); return n.pending; };
+    await h.segarkan(); await h.win.click('#d-ptry');
+    await h.win.waitForSelector('.modal', { timeout: 60000 }); await h.win.click('.modal button[type=submit]');
+    ok((await cek()).id === baru.rec, 'rekaman baru harus masih ada');
+    await h.win.waitForSelector('#d-pdrop');
+    if (process.env.UI_OUT) await h.win.screenshot({ path: path.join(process.env.UI_OUT, 'r2-rekaman-baru.png') });
+    await h.win.click('#d-pedit'); await h.win.waitForSelector('.ed'); ok(!(await h.win.locator('#e-final').count()), 'rekaman baru belum bisa ditandai final');
+    await h.win.click('[data-nav=book]'); await h.win.click('#d-pdrop'); await h.win.click('.modal button[type=submit]');
+    await h.win.waitForSelector('#d-pdrop', { state: 'detached' }); ok(!(await cek()), 'rekaman baru harus terbuang');
+  } finally { await s.close(); }
+}));
+
 // ---------------------------------------------------------------- 3
 tes(3, 'menutup jendela mengakhiri proses setelah blur dipasang', denganApp(async (h) => {
   const d = await h.isi([{ type: 'click', label: 'Lihat', redactions: BLUR, gambar: 1 }]);

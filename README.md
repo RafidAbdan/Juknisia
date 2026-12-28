@@ -6,7 +6,7 @@ Semua berjalan di laptop sendiri. Database, screenshot, dan profil browser tidak
 
 ## 1. Yang perlu dipasang
 
-1. **Node.js 20 atau lebih baru** dari https://nodejs.org (pilih versi LTS).
+1. **Node.js 22.12 atau lebih baru** dari https://nodejs.org (pilih versi LTS).
 2. **Google Chrome** (default). Kalau tidak ada, Juknisia memakai Chromium Playwright atau Microsoft Edge.
 3. **Ollama** (opsional, untuk penulis AI) dari https://ollama.com.
 
@@ -59,7 +59,13 @@ Kalau tampilan aplikasi asli berubah, cukup klik **Perbarui screenshot**: rekama
 
 ### Mode aman saat replay
 
-"Perbarui screenshot" memutar ulang rekaman di aplikasi asli. Supaya tidak membuat data dobel, tombol yang mengubah data (Simpan, Save, Submit, Kirim, Hapus, Delete, Approve, dan sejenisnya) **hanya difoto, tidak ditekan**. Gambar di dokumen tetap menampilkan formulir yang sudah terisi dengan tombolnya disorot. Tanda ini bisa diubah per langkah ("Tombol ini mengubah data"), dan mode aman bisa dimatikan di Pengaturan kalau replay diarahkan ke server testing.
+"Perbarui screenshot" memutar ulang rekaman di aplikasi asli. Supaya tidak membuat data dobel:
+
+- Sebelum replay pertama, Juknisia menampilkan daftar tombol yang akan ditekan. Tombol yang mengubah data (Simpan, Kirim, Hapus, Proses, dan sejenisnya) dan tombol yang belum dikenal **hanya difoto** sampai kamu mencentangnya.
+- Langkah yang butuh hasil tombol itu diberi status "dilewati karena mode aman", lalu replay lanjut.
+- Dialog konfirmasi bawaan browser dijawab "Batal".
+
+Pilihan ini bisa diubah per langkah di editor. Mode aman bisa dimatikan di Pengaturan kalau replay diarahkan ke server testing.
 
 ## 5. Lokasi data
 

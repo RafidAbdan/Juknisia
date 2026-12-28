@@ -78,7 +78,8 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login
     if (doShoot) await shoot(page, file, null, shotOpts);
     return null;
   }
-  const r = await resolve(page, step.selectors);
+  // setelah ada tombol yang ditahan, elemen yang hilang kemungkinan memang tidak akan muncul: jangan menunggu lama
+  const r = await resolve(page, step.selectors, dangerSkipped.length ? 3000 : 8000);
   if (!r) throw new Error(`Elemen “${step.label}” tidak ditemukan. Mungkin tampilannya berubah.`);
   await r.loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
   const fctx = await r.loc.evaluate(formContext).catch(() => null);
@@ -125,7 +126,8 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   const login = Aturan.tombolLogin(all);
   const extraMasks = maskSelectors(all);
   const shotOpts = { maskPatterns, extraMasks };
-  const dangerSkipped = [];
+  const dangerSkipped = [];   // tombol yang ditahan mode aman
+  const bergantung = [];      // langkah yang tidak bisa jalan karena tombol sebelumnya ditahan
   const dir = path.join(shotsDir, `rec-${recordingId}`);
   fs.mkdirSync(dir, { recursive: true });
   db.updateRecording(recordingId, { status: 'processing', error: '', failed_step: null });
@@ -190,6 +192,13 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       } catch (e) {
         if (control.cancelled) break;   // dibatalkan pengguna: jangan tandai langkah sebagai gagal
         const msg = (e && e.message ? e.message : String(e)).split('\n')[0];
+        if (dangerSkipped.length) {
+          // butuh hasil tombol yang ditahan: bukan kesalahan rekaman, lanjut ke langkah berikutnya
+          const t = dangerSkipped[dangerSkipped.length - 1];
+          bergantung.push({ step: i + 1, id: step.id, label: step.label });
+          db.updateStep(step.id, { status: 'dilewati', error: `Dilewati karena mode aman: tombol “${t.label}” (langkah ${t.step}) tidak ditekan, jadi langkah ini tidak bisa dijalankan. ${msg}` });
+          continue;
+        }
         await shoot(page, file, null, shotOpts).catch(() => page.screenshot({ path: file }).catch(() => {}));
         // gambar saat gagal disimpan terpisah (sudah disensor), gambar di dokumen tetap yang lama
         const oldErr = db.getStep(step.id);
@@ -205,7 +214,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       return { ok: false, cancelled: true, error: 'Dibatalkan', warnings };
     }
     db.updateRecording(recordingId, { status: 'ready', error: '', failed_step: null, replayed_at: new Date().toISOString() });
-    return { ok: true, count: steps.length, warnings, dangerSkipped };
+    return { ok: true, count: steps.length - bergantung.length, warnings, dangerSkipped, bergantung };
   } finally {
     await ctx.close().catch(() => {});
   }

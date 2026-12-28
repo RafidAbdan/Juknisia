@@ -325,7 +325,7 @@ function renderDetail(el) {
       ${rec && rec.status === 'failed' && rec.error ? `<div class="err-box"><b>Replay terakhir gagal.</b><br>${esc(rec.error)}</div>` : ''}
     </div>
     ${n.pending ? `<div class="sec"><div class="hint warn-box"><b>Ada rekaman baru yang belum dipakai</b>${n.pending.error ? 'Replay gagal: ' + esc(n.pending.error) : 'Rekaman ini belum selesai diputar ulang.'} Isi lama tetap dipakai di buku.</div>
-      <div class="stack" style="margin-top:10px"><button class="btn sm blk" id="d-ptry">Coba lagi</button><button class="btn sm blk" id="d-pedit">Buka rekaman baru</button><button class="btn sm blk" id="d-pdrop">Buang rekaman baru</button></div></div>` : ''}
+      <div class="stack" style="margin-top:10px"><button class="btn sm blk" id="d-ptry">Coba lagi</button>${n.pending.status === 'ready' && n.pending.replayed_at ? '<button class="btn sm blk" id="d-puse">Pakai rekaman baru</button>' : ''}<button class="btn sm blk" id="d-pedit">Buka rekaman baru</button><button class="btn sm blk" id="d-pdrop">Buang rekaman baru</button></div></div>` : ''}
     ${sections.length ? `<div class="sec"><div class="small muted" style="font-weight:600">Bagian</div><div class="chip-list">${sections.map((s, i) => `<div>${LETTERS[i]}. ${esc(s.section_title)}</div>`).join('')}</div></div>` : ''}
     <div class="sec stack">
       ${has ? '<button class="btn pri blk" id="d-edit">Buka editor</button><button class="btn blk" id="d-rec">Rekam ulang bagian ini</button><button class="btn blk" id="d-replay">Perbarui screenshot</button>'
@@ -338,6 +338,10 @@ function renderDetail(el) {
   const rp = $('#d-replay'); if (rp) rp.onclick = () => updateScreens(n.id);
   if (n.pending) {
     $('#d-ptry').onclick = () => processRecording(n.pending.id, n.id);
+    if ($('#d-puse')) $('#d-puse').onclick = async () => {
+      if (!(await confirmBox('Pakai rekaman baru?', 'Isi lama bagian ini diganti dan tidak bisa dikembalikan.', 'Pakai rekaman baru'))) return;
+      await call('rec:use', n.pending.id); await refreshTree(); render();
+    };
     $('#d-pedit').onclick = () => openEditor(n.id, true);
     $('#d-pdrop').onclick = async () => {
       if (!(await confirmBox('Buang rekaman baru?', 'Rekaman yang belum dipakai ini dihapus. Isi lama tidak berubah.', 'Buang'))) return;
@@ -570,7 +574,14 @@ async function runProcess(title, fn, nodeId, isNew) {
   if (isNew && res.writer) toast(res.writer.used === 'ollama' ? 'Kalimat ditulis oleh AI lokal (Ollama).' : (res.writer.note || 'Kalimat dibuat dari template.'));
   if (rp && rp.ok) {
     const ds = rp.dangerSkipped || [];
-    if (ds.length) toast(`Mode aman: ${ds.length} tombol (${ds.map((d) => d.label).slice(0, 3).join(', ')}${ds.length > 3 ? ', …' : ''}) hanya difoto, tidak ditekan, jadi data di aplikasi asli tidak berubah.`);
+    const lw = rp.bergantung || [];
+    if (isNew && res.kurang) {
+      const pakai = await confirmBox('Pakai rekaman baru?', `${lw.length} langkah (${lw.map((x) => x.step).join(', ')}) dilewati karena bergantung pada tombol yang tidak ditekan di mode aman, jadi belum punya gambar. Kalau dipakai, isi lama bagian ini diganti dan tidak bisa dikembalikan.`, 'Pakai rekaman baru');
+      if (!pakai) return go('book');
+      await call('rec:use', byId(nodeId).pending.id); await refreshTree();
+    }
+    if (lw.length) toast(`${lw.length} langkah dilewati karena bergantung pada tombol yang ditahan mode aman. Gambarnya belum diperbarui.`);
+    else if (ds.length) toast(`Mode aman: ${ds.length} tombol (${ds.map((d) => d.label).slice(0, 3).join(', ')}${ds.length > 3 ? ', …' : ''}) hanya difoto, tidak ditekan, jadi data di aplikasi asli tidak berubah.`);
     else if (!isNew) toast('Screenshot diperbarui.');
     return openEditor(nodeId);
   }
@@ -749,6 +760,7 @@ function renderStepPanel(num) {
   el.innerHTML = `
     <h3>${secTitle ? `${LETTERS[info.sec]}. ${esc(secTitle)} · ` : ''}${s.hidden ? 'Disembunyikan' : 'Langkah ' + info.k}${s.type === 'manual' ? ' <span class="pill p-belum">manual</span>' : ''}</h3>
     ${s.status === 'gagal' ? `<div class="err-step">Replay gagal di langkah ini: ${esc(s.error)} ${s.error_shot ? `<button class="btn sm" id="i-errshot" style="margin-left:6px">${view === 'error' ? 'Lihat gambar dokumen' : 'Lihat tampilan saat gagal'}</button>` : ''}</div>` : ''}
+    ${s.status === 'dilewati' ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Dilewati karena mode aman</b>${esc(s.error)} Gambar di bawah belum diperbarui.</div>` : ''}
     ${s.blur_check ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Cek posisi blur manual</b>Gambar ini baru dari replay. Blur lama sudah dipasang ulang otomatis, tapi pastikan masih menutup data yang benar. <button class="btn sm" id="i-blurok" style="margin-top:8px">Posisi blur sudah benar</button></div>` : ''}
     <div class="tools">
       <button class="btn sm" id="i-up">↑ Naik</button><button class="btn sm" id="i-down">↓ Turun</button>

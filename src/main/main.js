@@ -279,6 +279,7 @@ handle('rec:cancel', async (recordingId) => {
   db.saveNow();
   return true;
 });
+handle('rec:use', (recordingId) => db.promoteRecording(recordingId));
 handle('rec:discard', (nodeId) => db.discardPending(nodeId));
 // kolom rahasia dikelompokkan per nama kolom: kolom bernama sama cukup ditanya sekali
 handle('rec:masked', (recordingId) => {
@@ -340,11 +341,13 @@ handle('process:run', async (recordingId, opts = {}) => {
     const rp = await runReplay(recordingId, opts.secrets);
     if (j.cancelled) return { replay: rp, writer: null, nodeId: node.id, cancelled: true };
     // hanya replay yang sukses yang menggantikan isi lama; yang gagal tetap menunggu dan bisa dicoba lagi
-    if (rp.ok) db.promoteRecording(recordingId);
+    // kalau ada langkah yang terlewat karena mode aman, pengguna yang memutuskan (rec:use)
+    const kurang = !!(rp.ok && rec.pending && rp.bergantung.length);
+    if (rp.ok && !kurang) db.promoteRecording(recordingId);
     send('proc:progress', { phase: 'write', label: 'Menulis kalimat langkah…' });
     const w = await writeSteps({ db, settings: db.getSettings(), recordingId, nodeTitle: node.title, keepEdited: true, signal: j.abort.signal, onProgress: (m) => send('proc:progress', { phase: 'write', label: m }) });
     if (!node.intro) db.updateNode(node.id, { intro: w.intro });
-    return { replay: rp, writer: w, nodeId: node.id, cancelled: j.cancelled };
+    return { replay: rp, writer: w, nodeId: node.id, cancelled: j.cancelled, kurang };
   } finally {
     busy = false;
     job = null;
@@ -360,7 +363,7 @@ handle('replay:update', async (nodeId, opts = {}) => {
   try {
     const rp = await runReplay(rec.id, opts.secrets);
     if (j.cancelled) return rp;
-    if (rp.ok) db.updateNode(nodeId, { needs_update: 0 });
+    if (rp.ok && !rp.bergantung.length) db.updateNode(nodeId, { needs_update: 0 });
     // langkah yang belum punya teks (misal hasil rekam ulang) ditulis ulang
     const missing = db.listSteps(rec.id).some((s) => s.type !== 'section' && !s.hidden && !s.text);
     if (rp.ok && missing) {

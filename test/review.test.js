@@ -131,6 +131,32 @@ tes(6, '"Submit" di formulir berkata sandi yang bukan halaman login tetap ditaha
   ok(!tekan([{ id: 9, ...L.isi('q', 'Password Baru', '', { masked: 1, url: 'http://x/login' }) }, ...form({ url: 'http://x/login' })]), 'ganti kata sandi harus ditahan');
 });
 
+// ---------------------------------------------------------------- 7
+tes(7, 'langkah yang bergantung pada tombol yang ditahan diberi status dilewati, replay lanjut', async () => {
+  const s = await server({ '/': `<button id="simpan" onclick="hit('simpan');h.hidden=false">Simpan</button><button id="h" hidden>Lihat Hasil</button><button id="cari" onclick="hit('cari')">Cari</button>` });
+  try {
+    const r = rekaman(s.url + '/', [L.buka(s.url + '/'), L.klik('simpan', 'Simpan'), L.klik('h', 'Lihat Hasil'), L.klik('cari', 'Cari')]);
+    const rp = await putar(r);
+    ok(rp.ok, 'replay berhenti: ' + rp.error);
+    ok(r.langkah(2).status === 'dilewati' && /mode aman/.test(r.langkah(2).error), `status langkah: ${r.langkah(2).status}`);
+    same(s.hits, ['cari'], 'langkah sesudahnya tetap jalan');
+    same(rp.bergantung.map((x) => x.label), ['Lihat Hasil'], 'laporan');
+    const t = rekaman(s.url + '/', [L.buka(s.url + '/'), L.klik('tidakada', 'Lihat Hasil')]);
+    const rt = await putar(t); ok(!rt.ok && t.langkah(1).status === 'gagal', 'tanpa tombol ditahan tetap gagal');
+  } finally { await s.close(); }
+});
+
+// ---------------------------------------------------------------- 8
+tes(8, 'klik tersembunyi tetap dijalankan, kecuali ditandai lewati saat replay', async () => {
+  const s = await server({ '/': `<button id="buka" onclick="hit('buka');n.hidden=false">Tampilkan</button><input id="n" hidden><button id="salah" onclick="hit('salah')">Lihat</button>` });
+  try {
+    const r = rekaman(s.url + '/', [L.buka(s.url + '/'), L.klik('buka', 'Tampilkan', { hidden: 1 }), L.klik('salah', 'Lihat', { hidden: 1, skip_replay: 1 }), L.isi('n', 'Nama', 'Rina')]);
+    const rp = await putar(r);
+    ok(rp.ok, 'replay gagal: ' + rp.error); same(s.hits, ['buka'], 'yang ditekan');
+    ok(!r.langkah(1).shot_path, 'langkah tersembunyi tidak difoto');
+  } finally { await s.close(); }
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

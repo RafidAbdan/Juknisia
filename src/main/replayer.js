@@ -64,10 +64,25 @@ async function settle(page) {
   await page.waitForTimeout(350);
 }
 
+// Foto hanya ditulis ke file kalau sensor terpasang dan masih ada sesudah difoto (halaman bisa saja
+// berpindah di tengah jalan). Kalau tetap gagal setelah dicoba ulang, tidak ada foto yang disimpan.
 async function shoot(page, file, box, opts) {
-  await page.evaluate(decorate, { box, maskPatterns: opts.maskPatterns, extraMasks: opts.extraMasks || [] }).catch(() => 0);
-  await page.screenshot({ path: file, type: 'png' });
-  await page.evaluate(undecorate).catch(() => {});
+  let sebab = '';
+  for (let n = 0; n < 3; n++) {
+    if (n) await settle(page);
+    try {
+      await page.evaluate(undecorate);
+      await page.evaluate(decorate, { box, maskPatterns: opts.maskPatterns, extraMasks: opts.extraMasks || [] });
+      const buf = await page.screenshot({ type: 'png' });
+      const utuh = await page.evaluate(() => !!document.getElementById('__langkah_layer'));
+      await page.evaluate(undecorate).catch(() => {});
+      if (utuh) { fs.writeFileSync(file, buf); return; }
+      sebab = 'halaman berpindah saat difoto';
+    } catch (e) { sebab = String(e.message || e).split('\n')[0]; await page.evaluate(undecorate).catch(() => {}); }
+  }
+  const err = new Error(`Sensor data tidak bisa dipasang, jadi foto tidak disimpan (${sebab}).`);
+  err.code = 'SENSOR';
+  throw err;
 }
 
 // Menjalankan satu langkah. Mengembalikan struktur formulir di sekitar elemen (untuk teks panjang).
@@ -194,14 +209,14 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       } catch (e) {
         if (control.cancelled) break;   // dibatalkan pengguna: jangan tandai langkah sebagai gagal
         const msg = (e && e.message ? e.message : String(e)).split('\n')[0];
-        if (dangerSkipped.length) {
+        if (dangerSkipped.length && e.code !== 'SENSOR') {
           // butuh hasil tombol yang ditahan: bukan kesalahan rekaman, lanjut ke langkah berikutnya
           const t = dangerSkipped[dangerSkipped.length - 1];
           bergantung.push({ step: i + 1, id: step.id, label: step.label });
           db.updateStep(step.id, { status: 'dilewati', error: `Dilewati karena mode aman: tombol “${t.label}” (langkah ${t.step}) tidak ditekan, jadi langkah ini tidak bisa dijalankan. ${msg}` });
           continue;
         }
-        await shoot(page, file, null, shotOpts).catch(() => page.screenshot({ path: file }).catch(() => {}));
+        await shoot(page, file, null, shotOpts).catch(() => {});   // tanpa sensor = tanpa foto
         // gambar saat gagal disimpan terpisah (sudah disensor), gambar di dokumen tetap yang lama
         const oldErr = db.getStep(step.id);
         if (oldErr && oldErr.error_shot && fs.existsSync(oldErr.error_shot)) fs.unlink(oldErr.error_shot, () => {});

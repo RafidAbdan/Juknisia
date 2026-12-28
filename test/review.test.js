@@ -185,6 +185,38 @@ tes(10, 'gambar pengganti tidak ditimpa replay tanpa persetujuan', async () => {
   } finally { await s.close(); }
 });
 
+// ---------------------------------------------------------------- 11
+tes(11, 'sensor menutup nominal tanpa Rp dan NIK bertitik, tanpa salah sensor', async () => {
+  const { decorate } = require('../src/main/inject/page-helpers');
+  const tutup = ['<span>500.000</span>', '<span>3174.0512.3456.0001</span>', '<span>31.74.05.123456.0001</span>',
+    '<label for="g1">Gaji Pokok</label><input id="g1" class="x" value="7500000">', '<input class="x" name="basic_salary" value="7500000">',
+    '<div><b>Gaji</b> <span>7500000</span></div>', '<dl><dt>Tunjangan</dt><dd class="x">1250000</dd></dl>',
+    '<table><tr><th>Nama</th><th>Gaji</th></tr><tr><td>Rina</td><td class="x">7500000</td></tr></table>', '<table><tr><td>Take Home Pay</td><td class="x">7500000</td></tr></table>'];
+  const biarkan = ['<span>28/12/2026</span>', '<span>28.12.2026</span>', '<span>08:00 - 17:00</span>', '<span>12500 lembar</span>', '<div><b>No Dokumen</b> <span>7500000</span></div>',
+    '<div><b>Tahun Pajak</b> <span>2026</span></div>', '<label for="q1">Jumlah Karyawan</label><input id="q1" class="x" value="12500">', '<span>Versi 10.2.1</span>',
+    '<table><tr><th>Kode</th><th>Gaji</th></tr><tr><td class="x">7500000</td><td>-</td></tr></table>'];
+  const b = await chromium.launch(launchExtra);
+  try {
+    const p = await b.newPage({ viewport: { width: 900, height: 1400 } });
+    await p.setContent([...tutup, ...biarkan].map((h) => `<div class="kasus" style="margin:14px">${h}</div>`).join(''));
+    await p.evaluate(decorate, { box: null, maskPatterns: true, extraMasks: [] });
+    const kena = await p.evaluate(() => { const m = [...document.querySelectorAll('.__langkah_mask')].map((x) => x.getBoundingClientRect());
+      return [...document.querySelectorAll('.kasus')].map((k) => { const e = k.querySelector('.x') || k.querySelector('span'); const r = e.getBoundingClientRect(); const cx = r.left + Math.min(10, r.width / 2), cy = r.top + r.height / 2; return m.some((q) => cx > q.left && cx < q.right && cy > q.top && cy < q.bottom); }); });
+    const lolos = tutup.filter((_, i) => !kena[i]); const salah = biarkan.filter((_, i) => kena[tutup.length + i]);
+    ok(!lolos.length && !salah.length, `tidak tertutup: ${lolos.join(' | ') || '-'} ; salah sensor: ${salah.join(' | ') || '-'}`);
+  } finally { await b.close(); }
+});
+tes(11, 'foto tanpa sensor tidak pernah disimpan kalau pemasangan sensor error', async () => {
+  const s = await server({ '/': '<p>Gaji Rp 7.500.000</p><button id="a">Lihat</button><script>document.createTreeWalker=()=>{throw new Error("rusak")}</script>' });
+  try {
+    const r = rekaman(s.url + '/', [L.buka(s.url + '/'), L.klik('a', 'Lihat')]);
+    const rp = await putar(r);
+    const d = path.join(dir, 'shots', 'rec-' + r.rec); const isi = fs.existsSync(d) ? fs.readdirSync(d) : [];
+    ok(!isi.length, `${isi.length} foto tanpa sensor tersimpan`);
+    ok(!rp.ok && /sensor/i.test(rp.error), 'pengguna harus diberi tahu: ' + rp.error);
+  } finally { await s.close(); }
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

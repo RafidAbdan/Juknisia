@@ -314,6 +314,30 @@ tes(16, 'daftar isi PDF benar-benar hilang kalau dimatikan', () => {
   ok(!/DAFTAR ISI/.test(buildPdfHtml({ ...o, toc: false }).html), 'daftar isi masih tercetak');
 });
 
+// ---------------------------------------------------------------- 19
+tes(19, 'klik di dalam iframe diberi peringatan saat merekam', async () => {
+  const s = await server({ '/': '<button id="a">Lihat</button><iframe src="/isi" width="300" height="100"></iframe>', '/isi': '<button id="x">Di dalam</button>' });
+  const rec = new Recorder({ db, profileDir: path.join(dir, 'profil-iframe'), launchExtra }); let n = 0; rec.on('iframe', () => n++);
+  try {
+    const id = db.createRecording(bagian(), s.url);
+    await rec.start({ recordingId: id, startUrl: s.url + '/', headless: true });
+    const page = rec.ctx.pages()[0];
+    await page.click('#a'); await page.waitForTimeout(300); ok(n === 0, 'klik biasa tidak boleh memicu peringatan');
+    const fr = page.frames().find((f) => f.url().endsWith('/isi')); await fr.click('#x'); await page.waitForTimeout(500);
+    ok(n === 1, 'aplikasi tidak diberi tahu');
+    ok(/tidak ikut terekam/.test(await page.evaluate(() => document.getElementById('__langkah_badge').shadowRoot.textContent)), 'peringatan harus tampil di browser');
+    same(db.listSteps(id).filter((x) => x.type === 'click').length, 1, 'jumlah klik terekam');
+  } finally { await rec.stop(); await s.close(); }
+});
+
+// ---------------------------------------------------------------- 20
+tes(20, 'versi Node.js di README sesuai kebutuhan Electron', () => {
+  const butuh = require('electron/package.json').engines.node.match(/(\d+)\.(\d+)/).slice(1).map(Number);
+  const m = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').match(/Node\.js (\d+)(?:\.(\d+))?/);
+  const tulis = [+m[1], +(m[2] || 0)];
+  ok(tulis[0] > butuh[0] || (tulis[0] === butuh[0] && tulis[1] >= butuh[1]), `README menulis ${tulis.join('.')}, Electron butuh ${butuh.join('.')}`);
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

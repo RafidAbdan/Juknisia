@@ -86,6 +86,31 @@ tes(13, 'Perbarui semua berhenti setelah login gagal dan menampilkan ringkasan',
   } finally { await s.close(); }
 }));
 
+// ---------------------------------------------------------------- 17
+tes(17, 'langkah yang dihapus dibersihkan saat aplikasi ditutup', denganApp(async (h) => {
+  const d = await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }, { type: 'click', label: 'Cari', gambar: 1 }]);
+  const f = path.join(h.ud, 'data', 'screenshots', 'uji' + d.rec);
+  await h.call('step:delete', d.ids[0]);
+  ok(fs.readdirSync(f).length === 2, 'sebelum ditutup masih bisa diurungkan');
+  ok(await h.tutup(), 'proses masih hidup');
+  ok(fs.readdirSync(f).join() === '1.png', 'gambar langkah terhapus masih ada: ' + fs.readdirSync(f));
+}));
+
+// ---------------------------------------------------------------- 18
+tes(18, 'tombol "Pakai gambar lama" menukar gambar dan memasang ulang blurnya', denganApp(async (h) => {
+  const d = await h.isi([{ type: 'click', label: 'Lihat', gambar: 1, redactions: BLUR }]);
+  const ganti = path.join(h.ud, 'pengganti.png'); fs.writeFileSync(ganti, Buffer.from(PNG, 'base64'));
+  await h.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, ganti);
+  const awal = (await h.call('steps:list', d.rec))[0].shot_path;
+  await h.segarkan(); await h.win.click('#d-edit'); await h.win.waitForSelector('.ed');
+  await h.win.click('#i-img'); await h.win.waitForSelector('#i-cmp'); await h.win.click('#i-cmp'); await h.win.click('#i-old');
+  await h.win.waitForSelector('#i-blurok');
+  const s = (await h.call('steps:list', d.rec))[0];
+  ok(s.shot_path === awal, 'gambar lama harus dipakai lagi');
+  ok(s.redactions.length === 1 && s.rendered_path && fs.existsSync(s.rendered_path) && s.blur_check === 1, 'gambar lama yang punya blur tidak boleh tampil tanpa blur');
+  ok(s.prev_shot_path && fs.existsSync(s.prev_shot_path), 'gambar yang ditukar masih tersimpan');
+}));
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   const only = process.argv[2] ? +process.argv[2] : 0;

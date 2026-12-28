@@ -184,6 +184,7 @@ async function shutdown() {
     if (recorder && recorder.active) await recorder.stop().catch(() => {});
     closeBlurWindow();
     for (const w of BrowserWindow.getAllWindows()) w.destroy();
+    db.purgeDeletedSteps();   // hapus sementara berakhir di sini, gambarnya ikut dibuang
     db.saveNow();
   } catch (e) { logErr('shutdown', e); }
   clearTimeout(paksa);

@@ -7,13 +7,19 @@ const { _electron: electron, chromium } = require('playwright');
 
 const OUT = process.env.UI_OUT || path.join(os.tmpdir(), 'langkah-ui');
 fs.mkdirSync(OUT, { recursive: true });
-const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// di server CI jendela kadang belum selesai digambar; coba ulang beberapa kali sebelum dianggap gagal
+const shot = async (page, name) => {
+  for (let i = 0; ; i++) {
+    try { return await page.screenshot({ path: path.join(OUT, name + '.png') }); }
+    catch (e) { if (i >= 5) throw e; await sleep(800); }
+  }
+};
 
 (async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'langkah-ud-'));
   const app = await electron.launch({
-    args: [path.join(__dirname, '..'), '--no-sandbox', `--user-data-dir=${userData}`],
+    args: [path.join(__dirname, '..'), '--no-sandbox', ...(process.env.CI ? ['--disable-gpu'] : []), `--user-data-dir=${userData}`],
     env: { ...process.env, LANGKAH_DEBUG_PORT: '9333' }
   });
   const errors = [];

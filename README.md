@@ -57,6 +57,10 @@ Kalau tampilan aplikasi asli berubah, cukup klik **Perbarui screenshot**: rekama
 - Jalankan Ollama di laptop yang sama (default `http://127.0.0.1:11434`) atau di server lokal kantor, lalu ubah alamatnya di Pengaturan.
 - Tidak ada data yang dikirim ke internet. Internet hanya dibutuhkan saat `npm install` pertama.
 
+### Mode aman saat replay
+
+"Perbarui screenshot" memutar ulang rekaman di aplikasi asli. Supaya tidak membuat data dobel, tombol yang mengubah data (Simpan, Save, Submit, Kirim, Hapus, Delete, Approve, dan sejenisnya) **hanya difoto, tidak ditekan**. Gambar di dokumen tetap menampilkan formulir yang sudah terisi dengan tombolnya disorot. Tanda ini bisa diubah per langkah ("Tombol ini mengubah data"), dan mode aman bisa dimatikan di Pengaturan kalau replay diarahkan ke server testing.
+
 ## 5. Lokasi data
 
 Di Windows: `%APPDATA%\Juknisia\data` (data dari versi lama bernama "Langkah" dipindah otomatis)
@@ -64,7 +68,7 @@ Di Windows: `%APPDATA%\Juknisia\data` (data dari versi lama bernama "Langkah" di
 - `screenshots\` · screenshot hasil replay
 - `browser-profile-*\` · profil browser rekaman (supaya login cukup sekali)
 
-Data ini tidak ikut ke repositori.
+Data ini tidak ikut ke repositori. Untuk memindahkan atau mengamankan satu buku, pakai **Ekspor & perbarui → Simpan cadangan** (file `.juknisia`, berisi kerangka, langkah, dan gambar; kata sandi tidak ikut).
 
 Alamat persisnya juga terlihat di tab **Pengaturan**.
 
@@ -78,6 +82,9 @@ src/main/replayer.js      replay bersih + screenshot + masking
 src/main/writer.js        penulis kalimat (Ollama / template)
 src/main/export-docx.js   ekspor Word
 src/main/export-html.js   HTML untuk ekspor PDF
+src/main/pdf-pages.js     mencari nomor halaman judul untuk daftar isi PDF
+src/main/blur.js          memasang ulang blur manual setelah replay
+src/main/backup.js        cadangan & pemulihan buku (.juknisia)
 src/main/cover.js         sampul manual book
 src/main/inject/          skrip yang disuntikkan ke halaman (perekam, kontrol rekam, pembaca formulir)
 src/renderer/             tampilan (HTML/CSS/JS) dan aset logo/font
@@ -87,6 +94,7 @@ test/                     tes otomatis inti & UI
 
 ## 7. Batasan versi ini
 
-- Rekaman hanya mencatat klik, isi kolom, dropdown, dan centang. Drag & drop, upload file, dan iframe belum didukung.
+- Rekaman hanya mencatat klik, isi kolom, dropdown, dan centang. Drag & drop, upload file, dan iframe belum didukung; untuk langkah seperti itu pakai **+ Langkah manual** lalu **Ganti gambar**.
 - Hanya satu tab browser per rekaman.
+- Belum ada installer (.exe); aplikasi dijalankan lewat `Juknisia.vbs` atau shortcut di Desktop.
 - Daftar isi di Word perlu di-update sekali (klik kanan → Update Field) setelah file dibuka.

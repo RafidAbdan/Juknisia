@@ -8,7 +8,7 @@ dir = fso.GetParentFolderName(WScript.ScriptFullName)
 exe = dir & "\node_modules\electron\dist\electron.exe"
 
 ' Belum terpasang lengkap: jalankan pemasang biasa supaya prosesnya kelihatan
-If Not fso.FileExists(exe) Or Not fso.FolderExists(dir & "\node_modules\pdf-lib") Then
+If Not fso.FileExists(exe) Or Not fso.FolderExists(dir & "\node_modules\pdf-lib") Or Not fso.FileExists(dir & "\node_modules\.juknisia-deps-2") Then
   sh.Run """" & dir & "\jalankan.bat""", 1, False
   WScript.Quit
 End If

@@ -151,7 +151,12 @@ module.exports = String.raw`
   // Kontrol rekam melayang (bar bawah + panel langkah). Ada di dalam shadow DOM supaya tidak
   // bentrok dengan CSS aplikasi, tidak ikut terekam, dan tidak muncul di screenshot hasil replay.
   const ctl = (c) => { try { return window.__langkahControl ? window.__langkahControl(c) : Promise.resolve(null); } catch (_) { return Promise.resolve(null); } };
-  let ST = null; let root = null; let timer = null; let collapsed = false; let busy = false;
+  let ST = null; let root = null; let timer = null; let busy = false;
+  // panel langkah tertutup secara default supaya tidak menutupi tombol aplikasi; posisi panel & bar
+  // bisa digeser dan diingat selama tab terbuka
+  const mem = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem('__jk_' + k)); sessionStorage.setItem('__jk_' + k, JSON.stringify(v)); } catch (_) { return null; } };
+  let collapsed = mem('collapsed'); if (collapsed === null) collapsed = true;
+  const pos = mem('pos') || {};
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const CSS = ':host{all:initial}*{box-sizing:border-box;font-family:Inter,"Segoe UI",system-ui,sans-serif}' +
     '.bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:#0A4A38;color:#fff;border-radius:18px;padding:10px 10px 10px 20px;box-shadow:0 12px 30px rgba(16,24,40,.35);z-index:2147483647}' +
@@ -160,7 +165,7 @@ module.exports = String.raw`
     'button{border:0;border-radius:12px;height:38px;padding:0 16px;font-size:13px;font-weight:600;cursor:pointer;background:#13644D;color:#fff}button:hover{filter:brightness(1.15)}button.go{background:#2FC98C;color:#0A4A38;padding:0 26px}' +
     'input{height:38px;border-radius:12px;border:0;padding:0 12px;font-size:13px;width:230px;outline:none;color:#101828}' +
     '.panel{position:fixed;right:18px;bottom:90px;width:330px;max-height:min(44vh,420px);display:flex;flex-direction:column;background:#fff;border:1px solid #EAECF0;border-radius:14px;box-shadow:0 10px 28px rgba(16,24,40,.18);z-index:2147483646;color:#101828;overflow:hidden}' +
-    '.ph{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #EAECF0;font-size:13px;font-weight:700;cursor:pointer}.ph span{color:#667085}' +
+    '.ph{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #EAECF0;font-size:13px;font-weight:700;cursor:grab;user-select:none}.who{cursor:grab;user-select:none}.grip{color:#98A2B3;margin-right:6px;font-size:12px}.ph span{color:#667085}' +
     '.pl{overflow:auto;padding:6px 10px 10px}.it{display:flex;gap:10px;align-items:flex-start;padding:6px 4px;font-size:12.5px}.n{width:20px;height:20px;border-radius:50%;border:1px solid #D0D5DD;display:grid;place-items:center;font-size:10px;color:#667085;flex:none}' +
     '.it.last{font-weight:600}.it.last .n{background:#2FC98C;border-color:#2FC98C;color:#0A4A38}.sec{background:#E3F8EE;color:#0A4A38;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:6px;margin:4px 0}.emp{color:#98A2B3;font-size:12px;padding:10px 6px}';
   function desc(s) {
@@ -183,13 +188,37 @@ module.exports = String.raw`
       ? '<div class="sec">' + 'abcdefghijklmnopqrstuvwxyz'[sec++] + '. ' + esc(s.section_title) + '</div>'
       : '<div class="it' + (i === lastIdx ? ' last' : '') + '"><span class="n">' + (++k) + '</span><span>' + esc(desc(s)) + '</span></div>').join('');
     root.innerHTML = '<style>' + CSS + '</style>' +
-      '<div class="panel"><div class="ph" id="tg">Langkah terekam <span>' + k + (collapsed ? ' ▴' : ' ▾') + '</span></div>' +
+      '<div class="panel" id="pn"><div class="ph" id="tg"><span style="color:#101828"><span class="grip">⠿</span>Langkah terekam</span><span>' + k + (collapsed ? ' ▴' : ' ▾') + '</span></div>' +
       (collapsed ? '' : '<div class="pl" id="pl">' + (items || '<div class="emp">Belum ada langkah. Mulai klik di halaman ini.</div>') + '</div>') + '</div>' +
-      '<div class="bar' + (ST.paused ? ' paused' : '') + '"><span class="dot"></span><div class="who"><b>' + (ST.paused ? 'Jeda ' : 'Merekam ') + esc(ST.number) + '</b><span>' + esc(ST.title) + ' · <span id="clk">00:00</span></span></div>' +
+      '<div class="bar' + (ST.paused ? ' paused' : '') + '" id="br"><span class="dot"></span><div class="who" id="who" title="Seret untuk memindahkan"><b>' + (ST.paused ? 'Jeda ' : 'Merekam ') + esc(ST.number) + '</b><span>' + esc(ST.title) + ' · <span id="clk">00:00</span></span></div>' +
       (adding ? '<input id="sec-in" placeholder="Judul bagian, mis. Tools Manual Adjustment"><button id="sec-ok">Tambah</button><button id="sec-x">Batal</button>'
         : '<button id="b-sec">+ Bagian baru</button><button id="b-pause">' + (ST.paused ? 'Lanjut' : 'Jeda') + '</button><button class="go" id="b-stop">Selesai</button>') + '</div>';
     const $ = (id) => root.getElementById(id);
-    $('tg').onclick = () => { collapsed = !collapsed; draw(false); };
+    // geser panel/bar; klik tanpa geser pada judul panel = buka/tutup
+    const place = () => {
+      const pn = $('pn'), br = $('br');
+      if (pos.p) Object.assign(pn.style, { left: pos.p[0] + 'px', top: pos.p[1] + 'px', right: 'auto', bottom: 'auto' });
+      if (pos.b) Object.assign(br.style, { left: pos.b[0] + 'px', top: pos.b[1] + 'px', bottom: 'auto', transform: 'none' });
+    };
+    const drag = (handle, el, key, onTap) => {
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button,input')) return;
+        e.preventDefault(); e.stopPropagation();
+        const r = el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY; let moved = false;
+        const mv = (ev) => {
+          const dx = ev.clientX - sx, dy = ev.clientY - sy;
+          if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+          moved = true;
+          const x = Math.min(Math.max(0, r.left + dx), innerWidth - 60), y = Math.min(Math.max(0, r.top + dy), innerHeight - 40);
+          pos[key] = [Math.round(x), Math.round(y)]; place();
+        };
+        const up = () => { removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); if (moved) mem('pos', pos); else if (onTap) onTap(); };
+        addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true);
+      }, true);
+    };
+    place();
+    drag($('tg'), $('pn'), 'p', () => { collapsed = !collapsed; mem('collapsed', collapsed); draw(false); });
+    drag($('who'), $('br'), 'b');
     const pl = $('pl'); if (pl) pl.scrollTop = pl.scrollHeight;
     if (adding) {
       const inp = $('sec-in'); setTimeout(() => inp.focus(), 20);

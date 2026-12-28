@@ -13,6 +13,8 @@ node -v > log-jalankan.txt
 set PERLU_INSTALL=0
 if not exist node_modules\electron\dist\electron.exe set PERLU_INSTALL=1
 if not exist node_modules\pdf-lib set PERLU_INSTALL=1
+rem penanda versi dependensi, naikkan angkanya kalau package.json berubah
+if not exist node_modules\.juknisia-deps-2 set PERLU_INSTALL=1
 if "%PERLU_INSTALL%"=="1" (
   echo Memasang dependensi untuk pertama kali atau setelah pembaruan, tunggu sebentar...
   call npm install >> log-jalankan.txt 2>&1
@@ -21,6 +23,7 @@ if "%PERLU_INSTALL%"=="1" (
     pause
     exit /b 1
   )
+  echo ok > node_modules\.juknisia-deps-2
 )
 echo Menjalankan Juknisia... (jendela ini boleh dibiarkan)
 call npm start >> log-jalankan.txt 2>&1

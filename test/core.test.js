@@ -10,6 +10,7 @@ const db = require('../src/main/db');
 const { Recorder } = require('../src/main/recorder');
 const { replay, isDanger, isSkipped } = require('../src/main/replayer');
 const { findPages } = require('../src/main/pdf-pages');
+const backup = require('../src/main/backup');
 const { writeSteps } = require('../src/main/writer');
 const { exportDocx } = require('../src/main/export-docx');
 const { buildHtml, buildPdfHtml } = require('../src/main/export-html');
@@ -122,6 +123,13 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   const after2 = db.listSteps(recId);
   assert(after2[after2.findIndex((s) => s.id === ls[0].id) + 1].id === mid, 'langkah manual masuk tepat setelah langkah terpilih');
   assert(db.searchSteps(bookId, 'dokumen pendukung').includes(part), 'pencarian menemukan isi langkah');
+
+  // cadangan buku
+  const bk = JSON.parse(JSON.stringify(backup.exportBook(db, bookId)));
+  const nb = backup.importBook(db, bk, path.join(dir, 'shots'));
+  const nPart = db.getTree(nb).find((n) => n.level === 3);
+  const nSteps = db.listSteps(db.latestRecording(nPart.id).id);
+  assert(nSteps.length === db.listSteps(recId).length && nSteps.filter((s) => s.shot_path).every((s) => fs.existsSync(s.shot_path)), 'cadangan buku bisa dipulihkan lengkap dengan gambar');
   db.saveNow();
   console.log('\nSEMUA TES LULUS. Output di', dir);
 })().catch((e) => { console.error(e); process.exit(1); });

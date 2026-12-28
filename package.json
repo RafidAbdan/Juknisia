@@ -20,7 +20,7 @@
     "pdfjs-dist": "4.10.38"
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^45.8.2"
   },
   "productName": "Juknisia"
 }

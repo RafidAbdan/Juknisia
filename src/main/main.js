@@ -14,6 +14,7 @@ const { writeSteps, improveStep, checkOllama } = require('./writer');
 const { exportDocx } = require('./export-docx');
 const { buildHtml, buildPdfHtml } = require('./export-html');
 const { findPages } = require('./pdf-pages');
+const backup = require('./backup');
 const { renderCoverPdf, renderCoverPng } = require('./cover');
 const { renderBlurFile, closeBlurWindow } = require('./blur');
 const { PDFDocument } = require('pdf-lib');
@@ -390,6 +391,21 @@ handle('step:saveRendered', (id, dataUrl) => {
   fs.writeFileSync(out, Buffer.from(dataUrl.split(',')[1], 'base64'));
   if (s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
   return db.updateStep(id, { rendered_path: out });
+});
+handle('backup:save', async (bookId) => {
+  const data = backup.exportBook(db, bookId);
+  const safe = data.book.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'buku';
+  const pick = await dialog.showSaveDialog(win, { title: 'Simpan cadangan buku', defaultPath: path.join(app.getPath('documents'), `${safe}.juknisia`), filters: [{ name: 'Cadangan Juknisia', extensions: ['juknisia'] }] });
+  if (pick.canceled || !pick.filePath) return null;
+  fs.writeFileSync(pick.filePath, JSON.stringify(data));
+  return { filePath: pick.filePath, steps: data.recordings.reduce((k, r) => k + r.steps.length, 0), images: Object.keys(data.images).length };
+});
+handle('backup:load', async () => {
+  const pick = await dialog.showOpenDialog(win, { title: 'Pulihkan cadangan', properties: ['openFile'], filters: [{ name: 'Cadangan Juknisia', extensions: ['juknisia'] }] });
+  if (pick.canceled || !pick.filePaths[0]) return null;
+  let data;
+  try { data = JSON.parse(fs.readFileSync(pick.filePaths[0], 'utf8')); } catch (_) { throw new Error('File cadangan rusak atau bukan file Juknisia.'); }
+  return backup.importBook(db, data, SHOTS());
 });
 handle('step:addManual', (recId, afterId, text) => db.addManualStep(recId, afterId, text));
 handle('search:steps', (bookId, q) => (String(q || '').trim().length < 2 ? [] : db.searchSteps(bookId, q.trim())));

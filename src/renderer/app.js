@@ -906,6 +906,10 @@ function viewExport(v) {
     </div></section>
     <section class="card" id="upd-card"></section>
   </div>
+  <section class="card" style="margin-top:20px"><div class="card-h">Cadangan buku</div><div class="body">
+    <p class="muted small" style="margin:0 0 12px">Simpan kerangka, langkah, dan semua gambar buku ini ke satu file <b>.juknisia</b>. File ini bisa dipulihkan di laptop lain atau kalau data hilang. Kata sandi tidak ikut tersimpan.</p>
+    <div class="row"><button class="btn" id="bk-save">Simpan cadangan</button><button class="btn" id="bk-load">Pulihkan dari cadangan</button></div>
+  </div></section>
   <section class="card" style="margin-top:20px"><div class="card-h">Riwayat ekspor</div>
     ${E.history.length ? `<table class="hist"><tr><th>Waktu</th><th>Format</th><th>Cakupan</th><th>Oleh</th><th>File</th></tr>${E.history.map((h) => `<tr><td>${fmtDate(h.created_at)}</td><td>${esc(h.format)}</td><td>${esc(h.scope)}</td><td>${esc(h.exported_by)}</td><td class="small muted">${esc(h.file_path)}</td></tr>`).join('')}</table>` : '<p class="muted small" style="padding:16px 22px">Belum ada ekspor.</p>'}
   </section>`;
@@ -923,6 +927,13 @@ function viewExport(v) {
     render();
   };
   if ($('#x-open')) $('#x-open').onclick = () => call('shell:open', E.result);
+  $('#bk-save').onclick = async () => { const r = await call('backup:save', S.bookId); if (r) toast(`Cadangan tersimpan (${r.steps} langkah, ${r.images} gambar).`); };
+  $('#bk-load').onclick = async () => {
+    const id = await call('backup:load');
+    if (!id) return;
+    S.bookId = id; await loadBooks();
+    toast('Buku dipulihkan sebagai buku baru.'); go('book');
+  };
   if ($('#x-show')) $('#x-show').onclick = () => call('shell:show', E.result);
   renderUpdateCard($('#upd-card'));
 }

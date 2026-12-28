@@ -85,6 +85,23 @@ async function shoot(page, file, box, opts) {
   throw err;
 }
 
+async function adaKolomSandi(page, sandi, ms) {
+  const r = await resolve(page, sandi.selectors, ms);
+  return !!r && (await r.loc.evaluate((el) => el.tagName === 'INPUT' && el.type === 'password').catch(() => false));
+}
+
+// Setelah tombol login ditekan: kalau kolom kata sandinya tetap tampil, login dianggap gagal.
+async function pastikanMasuk(page, sandi, akun) {
+  const batas = Date.now() + 10000;
+  while (Date.now() < batas) {
+    if (!(await adaKolomSandi(page, sandi, 400))) return;
+    await page.waitForTimeout(300);
+  }
+  const err = new Error(`Login gagal${akun ? ` untuk akun “${akun}”` : ''}. Halaman login masih tampil, cek kata sandinya.`);
+  err.code = 'LOGIN';
+  throw err;
+}
+
 // Menjalankan satu langkah. Mengembalikan struktur formulir di sekitar elemen (untuk teks panjang).
 async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: doShoot }) {
   if (step.type === 'navigate') {
@@ -139,6 +156,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   const all = db.listSteps(recordingId);
   const steps = all.filter((s) => s.type !== 'section' && !Aturan.dilewati(s));
   const login = Aturan.tombolLogin(all);
+  const grup = Aturan.grupLogin(all).filter((g) => g.yakin);
   const extraMasks = maskSelectors(all);
   const shotOpts = { maskPatterns, extraMasks };
   const dangerSkipped = [];   // tombol yang ditahan mode aman
@@ -184,9 +202,12 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
         for (;;) {
           try {
             fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: foto });
+            const g = grup.find((x) => x.tombol === step.id);
+            if (g && !dangerSkipped.some((d) => d.id === step.id)) await pastikanMasuk(page, all.find((x) => x.id === g.sandi), g.akun);
             break;
           } catch (err) {
-            if (attempt++ >= 1 || control.cancelled || !step.url || step.type === 'navigate') throw err;
+            // login yang gagal tidak diulang supaya akun tidak terkunci
+            if (err.code === 'LOGIN' || attempt++ >= 1 || control.cancelled || !step.url || step.type === 'navigate') throw err;
             await page.goto(step.url, { waitUntil: 'domcontentloaded' }).catch(() => {});
             await settle(page);
           }
@@ -209,7 +230,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       } catch (e) {
         if (control.cancelled) break;   // dibatalkan pengguna: jangan tandai langkah sebagai gagal
         const msg = (e && e.message ? e.message : String(e)).split('\n')[0];
-        if (dangerSkipped.length && e.code !== 'SENSOR') {
+        if (dangerSkipped.length && !['SENSOR', 'LOGIN'].includes(e.code)) {
           // butuh hasil tombol yang ditahan: bukan kesalahan rekaman, lanjut ke langkah berikutnya
           const t = dangerSkipped[dangerSkipped.length - 1];
           bergantung.push({ step: i + 1, id: step.id, label: step.label });
@@ -223,7 +244,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
         const hasFile = fs.existsSync(file);
         db.updateStep(step.id, { status: 'gagal', error: msg, error_shot: hasFile ? file : '', ...(!step.shot_path && hasFile ? { shot_path: file } : {}) });
         db.updateRecording(recordingId, { status: 'failed', error: msg, failed_step: step.id });
-        return { ok: false, failedIndex: i, failedStepId: step.id, error: msg, warnings };
+        return { ok: false, failedIndex: i, failedStepId: step.id, error: msg, warnings, dangerSkipped, bergantung, loginFailed: e.code === 'LOGIN' };
       }
     }
     if (control.cancelled) {

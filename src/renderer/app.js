@@ -32,7 +32,7 @@ function toast(msg, err = false) {
   t.textContent = msg;
   t.className = 'show' + (err ? ' err' : '');
   clearTimeout(toastT);
-  toastT = setTimeout(() => (t.className = ''), err ? 5000 : 2600);
+  toastT = setTimeout(() => (t.className = ''), Math.max(err ? 5000 : 2600, String(msg).length * 55));
 }
 function modal({ title, text = '', fields = [], ok = 'Simpan', cancel = 'Batal', danger = false, html = '', cls = '' }) {
   return new Promise((resolve) => {
@@ -1039,25 +1039,38 @@ function renderUpdateCard(el) {
 async function runUpdateAll(ids) {
   if (!(await askPlan(ids.map((id) => ({ id: byId(id).recording.id, nama: byId(id).number }))))) return;
   const secrets = await askSecrets(ids.map((id) => byId(id).recording.id));
+  let loginGagal = false;
   S.upd = { running: true, paused: false, items: ids.map((id) => ({ id, status: 'wait', msg: '' })) };
   render();
   for (const it of S.upd.items) {
     while (S.upd.paused && !S.upd.stopping) await new Promise((r) => setTimeout(r, 400));
     if (S.upd.stopping) { it.status = 'skip'; it.msg = 'Dihentikan'; continue; }
+    if (loginGagal) { it.status = 'skip'; it.msg = 'Tidak diputar karena login gagal'; continue; }
     it.status = 'run'; if (S.view === 'export') render();
     try {
       const r = await api.call('replay:update', it.id, { secrets });
       if (r && r.cancelled) { it.status = 'skip'; it.msg = 'Dihentikan di tengah jalan'; }
-      else if (r && r.ok) { it.status = 'ok'; it.msg = `${r.count || ''} gambar diperbarui`.trim(); }
+      else if (r && r.ok) {
+        const lw = r.bergantung || []; const ds = r.dangerSkipped || [];
+        it.status = 'ok';
+        it.msg = [`${r.count || 0} langkah diputar`, lw.length ? `${lw.length} langkah dilewati karena mode aman` : ''].filter(Boolean).join(', ');
+        it.catatan = [
+          ds.length ? `Tidak ditekan: ${ds.map((d) => `“${d.label}” (langkah ${d.step})`).join(', ')}` : '',
+          lw.length ? `Dilewati karena mode aman, gambar belum diperbarui: ${lw.map((d) => `“${d.label}” (langkah ${d.step})`).join(', ')}` : '',
+          ...(r.warnings || []).map((w) => `Langkah ${w.step}: ${w.note}`)
+        ].filter(Boolean);
+      } else if (r && r.loginFailed) { it.status = 'fail'; it.msg = r.error; loginGagal = true; }
       else { it.status = 'fail'; it.msg = r ? `Langkah ${(r.failedIndex ?? 0) + 1} gagal: ${r.error}` : 'Gagal'; }
     } catch (e) { it.status = 'fail'; it.msg = e.message; }
     await refreshTree();
     if (S.view === 'export') render();
   }
   S.upd.running = false;
-  toast(S.upd.stopping ? 'Pembaruan screenshot dihentikan.' : 'Pembaruan screenshot selesai.');
   S.upd.stopping = false;
   render();
+  const its = S.upd.items; const jml = (s) => its.filter((i) => i.status === s).length;
+  const baris = its.filter((i) => i.status !== 'ok' || (i.catatan || []).length).map((i) => { const n = byId(i.id) || {}; return `<div class="rk"><b>${esc(n.number)} ${esc(n.title)}</b>${[i.status === 'ok' ? '' : i.msg, ...(i.catatan || [])].filter(Boolean).map((x) => `<div class="small muted">${esc(x)}</div>`).join('')}</div>`; }).join('');
+  await modal({ title: 'Ringkasan pembaruan', cls: 'plan', text: `${loginGagal ? 'Dihentikan karena login gagal. ' : ''}${jml('ok')} bagian berhasil, ${jml('fail')} gagal, ${jml('skip')} tidak diputar.`, html: baris, ok: 'Mengerti', cancel: '' });
 }
 
 // =====================================================================

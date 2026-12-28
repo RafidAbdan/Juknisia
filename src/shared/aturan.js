@@ -40,7 +40,7 @@
       const tombol = isi[isi.length - 1];
       const biasa = isi.filter((x) => x.type === 'fill' && !x.masked);
       if (tombol.type !== 'click' || isi.filter((x) => x.masked).length !== 1 || biasa.length > 2) return;
-      const yakin = HAL_LOGIN.test(s.url || '') || HAL_LOGIN.test(s.page_title || '');
+      const yakin = [s.url, s.page_title, tombol.label].some((x) => HAL_LOGIN.test(x || '')) || /^masuk$/i.test(String(tombol.label).trim());
       const pertama = biasa.length <= 1 && !jalan.slice(0, awal).some((x) => x.type === 'click');
       if (!yakin && !pertama) return;
       out.push({ yakin, ids: isi.map((x) => x.id), sandi: s.id, tombol: tombol.id, akun: biasa.length ? biasa[biasa.length - 1].value : '' });

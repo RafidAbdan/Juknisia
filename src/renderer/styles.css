@@ -241,3 +241,5 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 /* daftar tombol sebelum replay */
 .modal.plan { width: 620px; max-height: calc(100vh - 60px); overflow: auto; }
 .modal.plan label.row { margin-top: 8px !important; font-size: 13px; }
+.rk { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+.rk:first-of-type { margin-top: 12px; }

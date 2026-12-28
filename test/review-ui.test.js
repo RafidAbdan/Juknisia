@@ -24,15 +24,15 @@ async function buka() {
     app, win, ud, proc,
     call: (ch, ...a) => win.evaluate(([c, x]) => window.langkah.call(c, ...x), [ch, a]),
     // menaruh rekaman jadi langsung di database aplikasi
-    isi: (steps) => app.evaluate(({ app: ap }, { steps, png }) => {
+    isi: (steps, ke = 0) => app.evaluate(({ app: ap }, { steps, png, ke }) => {
       const req = process.mainModule.require; const f = req('fs'); const p = req('path'); const db = req(p.join(ap.getAppPath(), 'src/main/db.js'));
-      const node = db.getTree(db.listBooks()[0].id).find((n) => n.level === 3);
+      const node = db.getTree(db.listBooks()[0].id).filter((n) => n.level === 3)[ke];
       const rec = db.createRecording(node.id, 'http://127.0.0.1/');
       const d = p.join(ap.getPath('userData'), 'data', 'screenshots', 'uji' + rec); f.mkdirSync(d, { recursive: true });
       const ids = steps.map((s, i) => { let shot = ''; if (s.gambar) { shot = p.join(d, i + '.png'); f.writeFileSync(shot, Buffer.from(png, 'base64')); } const { gambar, ...x } = s; return db.addStep(rec, { ...x, shot_path: shot }); });
       db.finishRecording(rec);
       return { book: node.book_id, node: node.id, rec, ids };
-    }, { steps, png: PNG }),
+    }, { steps, png: PNG, ke }),
     simpanKe: (file) => app.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }); }, file),
     segarkan: async () => { await win.reload(); await win.waitForSelector('.tree .tr.l3'); await win.locator('.tree .tr.l3').first().click(); },
     // menutup jendela utama seperti pengguna; true kalau prosesnya benar-benar berakhir
@@ -62,6 +62,28 @@ tes(3, 'menutup jendela mengakhiri proses setelah ekspor PDF gagal', denganApp(a
   ok(gagal, 'ekspor seharusnya gagal');
   ok(await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1, 'jendela PDF tertinggal');
   ok(await h.tutup(), 'proses masih hidup setelah jendela ditutup');
+}));
+
+// ---------------------------------------------------------------- 13
+tes(13, 'Perbarui semua berhenti setelah login gagal dan menampilkan ringkasan', denganApp(async (h) => {
+  const s = await server({ '/login': { title: 'Login', html: '<form id="f"><input id="u"><input id="p" type="password"><button id="s">Masuk</button></form><script>f.onsubmit=(e)=>{e.preventDefault();hit("login")}</script>' } });
+  try {
+    const u = s.url + '/login';
+    const langkah = [L.buka(u), L.isi('u', 'Username', 'staf', { url: u }), L.isi('p', 'Password', '', { masked: 1, url: u }), L.klik('s', 'Masuk', { url: u, danger: 0 })];
+    const a = await h.isi(langkah);
+    await h.call('tree:import', a.book, 'BAB II Lain\n2.1 Sub\n2.1.1 Kedua');
+    await h.isi(langkah, 1);
+    await h.segarkan();
+    await h.win.click('[data-nav=export]'); await h.win.click('#u-go');
+    await h.win.waitForSelector('.modal input[type=password]');
+    ok(await h.win.locator('.modal input[type=password]').count() === 1, 'akun yang sama cukup ditanya sekali');
+    ok(/staf/.test(await h.win.locator('.modal').innerText()), 'nama akun harus tampil');
+    await h.win.fill('.modal input[type=password]', 'salah'); await h.win.click('.modal button[type=submit]');
+    await h.win.waitForSelector('.modal.plan', { timeout: 60000 });
+    const t = await h.win.locator('.modal.plan').innerText();
+    ok(/login gagal/i.test(t) && /1 gagal, 1 tidak diputar/.test(t), 'ringkasan: ' + t);
+    ok(s.hits.length === 1, `login dicoba ${s.hits.length} kali`);
+  } finally { await s.close(); }
 }));
 
 // ---------------------------------------------------------------- pelaksana

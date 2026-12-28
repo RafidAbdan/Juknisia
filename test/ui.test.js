@@ -136,7 +136,10 @@ const shot = async (page, name) => {
   await win.fill('.modal input[type=password]', 'rahasia123');
   await win.click('.modal button[type=submit]');
   await win.waitForSelector('#u-reset', { timeout: 120000 });
+  await win.waitForSelector('.modal.plan');
   await shot(win, '08b-perbarui');
+  if (!/Request/.test(await win.locator('.modal.plan').innerText())) throw new Error('ringkasan harus menyebut tombol yang tidak ditekan');
+  await win.click('.modal button[type=submit]');
   await win.click('[data-nav=settings]');
   await shot(win, '09-pengaturan');
 

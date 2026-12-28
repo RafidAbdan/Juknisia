@@ -1,5 +1,5 @@
 # dependensi (dipasang ulang lewat npm install / jalankan.bat)
-node_modules/
+node_modules
 
 # log lokal
 log-*.txt

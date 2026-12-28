@@ -238,3 +238,6 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 #toast button { margin-left: 12px; background: var(--brand); color: var(--g); border-radius: 6px; padding: 4px 10px; font-weight: 700; }
 .it.drag-over { box-shadow: 0 -3px 0 var(--brand); }
 .sheet .pt { font-size: 8.5px; line-height: 1.45; margin: 4px 0; color: var(--ink); }
+/* daftar tombol sebelum replay */
+.modal.plan { width: 620px; max-height: calc(100vh - 60px); overflow: auto; }
+.modal.plan label.row { margin-top: 8px !important; font-size: 13px; }

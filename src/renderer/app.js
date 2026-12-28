@@ -34,10 +34,10 @@ function toast(msg, err = false) {
   clearTimeout(toastT);
   toastT = setTimeout(() => (t.className = ''), err ? 5000 : 2600);
 }
-function modal({ title, text = '', fields = [], ok = 'Simpan', cancel = 'Batal', danger = false, html = '' }) {
+function modal({ title, text = '', fields = [], ok = 'Simpan', cancel = 'Batal', danger = false, html = '', cls = '' }) {
   return new Promise((resolve) => {
     const root = $('#modal-root');
-    root.innerHTML = `<div class="bg"><form class="modal">
+    root.innerHTML = `<div class="bg"><form class="modal ${cls}">
       <h3>${esc(title)}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ''}${html}
       ${fields.map((f, i) => f.type === 'checkbox'
         ? `<label class="row" style="margin-top:14px;font-weight:500"><input type="checkbox" name="${f.name}" ${f.checked ? 'checked' : ''}> ${esc(f.label)}</label>`
@@ -70,10 +70,6 @@ function counts(tree) {
   return c;
 }
 function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
-// aturan yang sama dengan src/main/replayer.js
-const DANGER_RE = /^(simpan|save|submit|kirim|send|hapus|delete|remove|approve|setujui|reject|tolak|bayar|pay|posting|post|publish|confirm|konfirmasi|request|ajukan|perbarui|update)\b/i;
-function isDanger(s) { if (s.type !== 'click') return false; if (s.danger === 1) return true; if (s.danger === 0) return false; return DANGER_RE.test(String(s.label || '').trim()); }
-function isSkipped(s) { if (s.type === 'manual') return true; if (s.skip_replay === 1) return true; if (s.skip_replay === 0) return false; return !!s.hidden && (s.type === 'click' || s.type === 'navigate'); }
 function toastAction(msg, label, fn) {
   const t = $('#toast');
   t.innerHTML = `${esc(msg)} <button id="toast-act">${esc(label)}</button>`;
@@ -475,6 +471,30 @@ function tickClock() {
   tick(); clockT = setInterval(tick, 1000);
 }
 
+// Sebelum replay: tunjukkan tombol yang akan ditekan. Pilihan disimpan per langkah, jadi hanya
+// ditanyakan lagi kalau ada tombol baru. Mengembalikan false kalau pengguna membatalkan.
+async function askPlan(recordings) {
+  const semua = [];
+  for (const r of recordings) {
+    const rows = Aturan.rencana(await call('steps:list', r.id));
+    if (rows.length && (S.settings.safe_replay === '0' || rows.some((x) => x.baru))) semua.push(...rows.map((x) => ({ ...x, bagian: r.nama })));
+  }
+  if (!semua.length) return true;
+  const nama = (x) => `${recordings.length > 1 ? x.bagian + ' · ' : ''}Langkah ${x.no} · “${x.label}”`;
+  if (S.settings.safe_replay === '0') {
+    return confirmBox('Mode aman sedang mati', `Semua tombol di rekaman akan benar-benar ditekan (${semua.length} tombol): ${semua.map(nama).join(', ')}. Lanjutkan hanya kalau ini server testing.`, 'Tekan semua');
+  }
+  const ket = { data: 'mengubah data', asing: 'belum dikenal', aman: 'membuka atau mencari' };
+  const r = await modal({
+    title: 'Tombol yang akan ditekan', cls: 'plan',
+    text: 'Yang dicentang akan ditekan di aplikasi asli saat replay. Yang tidak dicentang hanya difoto. Centang tombol yang belum dikenal hanya kalau tombol itu sekadar membuka halaman atau formulir.',
+    fields: semua.map((x) => ({ name: 'k' + x.id, label: `${nama(x)} (${ket[x.jenis]})`, type: 'checkbox', checked: x.tekan })), ok: 'Lanjut'
+  });
+  if (!r) return false;
+  for (const x of semua) await call('step:update', x.id, { danger: r['k' + x.id] === '1' ? 0 : 1 });
+  return true;
+}
+
 // Kata sandi untuk replay ditanya per nama kolom (kolom bernama sama cukup sekali)
 async function askSecrets(recordingIds) {
   const ids = Array.isArray(recordingIds) ? recordingIds : [recordingIds];
@@ -503,6 +523,7 @@ async function finishRecording() {
     const real = S.rec.steps.filter((s) => s.type !== 'section');
     S.rec = null;
     if (!real.length) { toast('Belum ada langkah yang terekam.', true); await call('rec:cancel', recordingId); await refreshTree(); return go('book'); }
+    if (!(await askPlan([{ id: recordingId, nama: byId(nodeId).title }]))) { await refreshTree(); toast('Rekaman tersimpan dan belum diputar ulang.'); return go('book'); }
     const secrets = await askSecrets(recordingId);
     await runProcess(`Menyusun modul ${byId(nodeId).title}`, () => call('process:run', recordingId, { secrets }), nodeId, true);
   } finally { finishing = false; }
@@ -510,6 +531,7 @@ async function finishRecording() {
 
 async function updateScreens(nodeId) {
   const n = byId(nodeId);
+  if (!(await askPlan([{ id: n.recording.id, nama: n.title }]))) return;
   const secrets = await askSecrets(n.recording.id);
   await runProcess(`Memperbarui screenshot ${n.title}`, () => call('replay:update', nodeId, { secrets }), nodeId, false);
 }
@@ -698,8 +720,8 @@ function renderStepPanel(num) {
   const info = num[s.id] || {};
   const secTitle = info.sec >= 0 ? (S.ed.steps.filter((x) => x.type === 'section')[info.sec] || {}).section_title : '';
   const img = s.rendered_path || s.shot_path;
-  const skipped = isSkipped(s);
-  const danger = isDanger(s);
+  const skipped = Aturan.dilewati(s);
+  const danger = Aturan.ditahan(s);
   const safeOn = S.settings.safe_replay !== '0';
   const view = S.ed.view || 'now';   // now | compare | error
   const imgBox = (src, label) => `<div class="cmp-col"><div class="small muted" style="margin-bottom:4px">${label}</div><div class="shot"><img src="${lk(src)}" alt=""></div></div>`;
@@ -730,7 +752,7 @@ function renderStepPanel(num) {
     ${s.type !== 'manual' && s.type !== 'section' ? `<div class="opts">
       <div class="small muted" style="font-weight:600;margin-bottom:4px">Saat replay</div>
       <div class="sw-row">Jalankan langkah ini saat replay<button class="sw ${skipped ? '' : 'on'}" id="i-run"></button></div>
-      ${s.type === 'click' ? `<div class="sw-row"><span>Tombol ini mengubah data${safeOn ? ' (tidak ditekan di mode aman)' : ''}</span><button class="sw ${danger ? 'on' : ''}" id="i-danger"></button></div>` : ''}
+      ${s.type === 'click' || s.type === 'check' ? `<div class="sw-row"><span>Jangan tekan di mode aman${Aturan.jenis(s) === 'asing' ? ' (belum dikenal, matikan kalau hanya membuka halaman atau formulir)' : ' (mengubah data)'}${safeOn ? '' : ' · mode aman sedang mati'}</span><button class="sw ${danger ? 'on' : ''}" id="i-danger"></button></div>` : ''}
       ${s.type === 'fill' || s.type === 'select' ? `<div class="sw-row"><span>Selalu samarkan isi kolom ini di semua gambar</span><button class="sw ${s.mask_field ? 'on' : ''}" id="i-maskf"></button></div>` : ''}
     </div>` : ''}
     <div class="hint" style="margin-top:16px"><b>Nomor gambar diatur otomatis per bab.</b>${s.edited ? 'Teks ini sudah kamu edit, tidak akan ditimpa saat tulis ulang.' : s.ai ? 'Teks ini ditulis AI lokal.' : 'Teks ini dibuat dari template.'} Rekaman: ${esc(describe(s))}${s.page_title ? ' · ' + esc(s.page_title) : ''}</div>`;
@@ -970,6 +992,7 @@ function renderUpdateCard(el) {
 }
 
 async function runUpdateAll(ids) {
+  if (!(await askPlan(ids.map((id) => ({ id: byId(id).recording.id, nama: byId(id).number }))))) return;
   const secrets = await askSecrets(ids.map((id) => byId(id).recording.id));
   S.upd = { running: true, paused: false, items: ids.map((id) => ({ id, status: 'wait', msg: '' })) };
   render();
@@ -1004,7 +1027,7 @@ function viewSettings(v) {
       <hr>
       <div class="sw-row">Replay tanpa menampilkan jendela browser<button class="sw ${st.replay_headless !== '0' ? 'on' : ''}" data-sw="replay_headless"></button></div>
       <div class="sw-row">Samarkan otomatis email, nomor HP, nominal, NIK, NPWP, rekening<button class="sw ${st.mask_patterns !== '0' ? 'on' : ''}" data-sw="mask_patterns"></button></div>
-      <div class="sw-row"><span>Mode aman: jangan tekan tombol Simpan, Hapus, Kirim, dan sejenisnya saat replay</span><button class="sw ${st.safe_replay !== '0' ? 'on' : ''}" data-sw="safe_replay"></button></div>
+      <div class="sw-row"><span>Mode aman: tombol yang mengubah data atau belum dikenal tidak ditekan saat replay sampai kamu setujui</span><button class="sw ${st.safe_replay !== '0' ? 'on' : ''}" data-sw="safe_replay"></button></div>
       <div class="small muted" style="line-height:1.5">Mode aman mencegah “Perbarui screenshot” membuat data dobel di aplikasi asli. Matikan hanya kalau replay diarahkan ke server testing.</div>
       <div class="hint" style="margin-top:14px"><b>Lokasi data</b><span style="word-break:break-all">${esc(S.info.dataDir)}</span></div>
     </div></section>

@@ -8,7 +8,8 @@ const { chromium } = require('playwright');
 
 const db = require('../src/main/db');
 const { Recorder } = require('../src/main/recorder');
-const { replay, isDanger, isSkipped } = require('../src/main/replayer');
+const { replay } = require('../src/main/replayer');
+const { ditahan, dilewati } = require('../src/shared/aturan');
 const { findPages } = require('../src/main/pdf-pages');
 const backup = require('../src/main/backup');
 const { writeSteps } = require('../src/main/writer');
@@ -63,6 +64,8 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   assert(steps.some((s) => s.type === 'select' && s.value === 'Half Day'), 'pilihan dropdown terekam');
   assert(steps.some((s) => s.type === 'check'), 'centang terekam');
 
+  // pengguna menyetujui tombol pembuka formulir (di aplikasi: dialog "Tombol yang akan ditekan")
+  db.updateStep(steps.find((s) => s.label === 'New Request').id, { danger: 0 });
   // replay bersih (profil baru agar mulai dari kondisi kosong)
   fs.rmSync(profile, { recursive: true, force: true });
   const rp = await replay({ db, recordingId: recId, profileDir: profile, shotsDir: path.join(dir, 'shots'), launchExtra, headless: true, secrets: { default: 'rahasia123' } });
@@ -107,9 +110,9 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   assert(!p1.html.includes('class="wm"') && p1.headerTemplate.includes('Penguji'), 'tanda unduhan pindah ke header, tidak menimpa isi');
 
   // aturan mode aman & lewati replay
-  assert(isDanger({ type: 'click', label: 'Simpan' }) && isDanger({ type: 'click', label: 'Delete' }) && !isDanger({ type: 'click', label: 'New Request' }), 'tombol Simpan/Delete dianggap mengubah data');
-  assert(!isDanger({ type: 'click', label: 'Simpan', danger: 0 }) && isDanger({ type: 'click', label: 'Lihat', danger: 1 }), 'tanda manual tombol berbahaya dihormati');
-  assert(isSkipped({ type: 'click', hidden: 1 }) && !isSkipped({ type: 'fill', hidden: 1 }) && isSkipped({ type: 'manual' }), 'langkah tersembunyi: klik dilewati, isian tetap jalan');
+  assert(ditahan({ type: 'click', label: 'Simpan' }) && ditahan({ type: 'click', label: 'Delete' }) && ditahan({ type: 'click', label: 'New Request' }), 'tombol Simpan/Delete dan tombol tak dikenal ditahan');
+  assert(!ditahan({ type: 'click', label: 'Simpan', danger: 0 }) && ditahan({ type: 'click', label: 'Lihat', danger: 1 }), 'tanda manual tombol berbahaya dihormati');
+  assert(dilewati({ type: 'click', hidden: 1 }) && !dilewati({ type: 'fill', hidden: 1 }) && dilewati({ type: 'manual' }), 'langkah tersembunyi: klik dilewati, isian tetap jalan');
 
   // hapus bisa diurungkan, urutan bisa diseret
   const ls = db.listSteps(recId).filter((s) => s.type !== 'section');

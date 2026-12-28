@@ -6,26 +6,10 @@ const path = require('path');
 const formContext = require('./inject/form-context');
 const { chromium } = require('playwright');
 const { decorate, undecorate } = require('./inject/page-helpers');
+const Aturan = require('../shared/aturan');
 
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
-// Tombol yang mengubah data di aplikasi asli. Di mode aman tombol ini tidak diklik saat replay
-// (hanya difoto), supaya "Perbarui screenshot" tidak membuat data dobel atau menghapus data.
-const DANGER_RE = /^(simpan|save|submit|kirim|send|hapus|delete|remove|approve|setujui|reject|tolak|bayar|pay|posting|post|publish|confirm|konfirmasi|request|ajukan|perbarui|update)\b/i;
-function isDanger(step) {
-  if (step.type !== 'click') return false;
-  if (step.danger === 1) return true;
-  if (step.danger === 0) return false;
-  return DANGER_RE.test(String(step.label || '').trim());
-}
-// Langkah yang disembunyikan tetap dijalankan (isian formulir tetap diisi) kecuali klik/buka halaman
-// yang disembunyikan, misalnya salah klik. Pengguna bisa mengatur sendiri lewat skip_replay.
-function isSkipped(step) {
-  if (step.type === 'manual') return true;
-  if (step.skip_replay === 1) return true;
-  if (step.skip_replay === 0) return false;
-  return !!step.hidden && (step.type === 'click' || step.type === 'navigate');
-}
 // kolom yang ditandai "selalu samarkan" diubah jadi selector CSS untuk ditutup di setiap gambar
 function maskSelectors(steps) {
   const out = [];
@@ -102,8 +86,8 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, warni
   if (step.type === 'click') {
     const bb = await r.loc.boundingBox();
     if (doShoot) await shoot(page, file, bb, shotOpts);
-    if (safeMode && isDanger(step)) {
-      // mode aman: tombol yang mengubah data tidak ditekan
+    if (safeMode && Aturan.ditahan(step)) {
+      // mode aman: tombol pengubah data dan tombol tak dikenal tidak ditekan sampai disetujui
       dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
       return fctx;
     }
@@ -116,7 +100,8 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, warni
     } else if (step.type === 'select') {
       await r.loc.selectOption({ label: step.value }, { timeout: 6000 }).catch(() => r.loc.selectOption(step.value, { timeout: 6000 }));
     } else if (step.type === 'check') {
-      await r.loc.setChecked(step.value === '1', { timeout: 6000 });
+      if (safeMode && Aturan.ditahan(step)) dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
+      else await r.loc.setChecked(step.value === '1', { timeout: 6000 });
     }
     if (doShoot) {
       // untuk centang/radio, kotak penanda melingkupi label-nya juga
@@ -136,7 +121,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   const prevStatus = rec ? rec.status : '';
   if (!rec) throw new Error('Rekaman tidak ditemukan.');
   const all = db.listSteps(recordingId);
-  const steps = all.filter((s) => s.type !== 'section' && !isSkipped(s));
+  const steps = all.filter((s) => s.type !== 'section' && !Aturan.dilewati(s));
   const extraMasks = maskSelectors(all);
   const shotOpts = { maskPatterns, extraMasks };
   const dangerSkipped = [];
@@ -225,4 +210,4 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   }
 }
 
-module.exports = { replay, resolve, isDanger, isSkipped, DANGER_RE };
+module.exports = { replay, resolve };

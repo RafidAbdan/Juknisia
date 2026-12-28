@@ -63,6 +63,13 @@ const shot = async (page, name) => {
   await page.screenshot({ path: path.join(OUT, '03b-overlay-browser.png') });
 
   await page.click('#b-stop');
+  // sebelum replay pertama: daftar tombol yang akan ditekan
+  await win.waitForSelector('.modal.plan');
+  await shot(win, '03c-daftar-tombol');
+  const daftar = await win.locator('.modal.plan label').allInnerTexts();
+  if (!daftar.some((t) => /New Request.*belum dikenal/.test(t))) throw new Error('daftar tombol tidak lengkap: ' + daftar);
+  await win.locator('.modal.plan label', { hasText: 'New Request' }).locator('input').check();
+  await win.click('.modal button[type=submit]');
   await win.waitForSelector('.modal input[type=password]');
   await win.fill('.modal input[type=password]', 'rahasia123');
   await win.click('.modal button[type=submit]');

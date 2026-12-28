@@ -34,6 +34,13 @@ module.exports = String.raw`
       clean(el.querySelector && el.querySelector('img[alt]') ? el.querySelector('img[alt]').alt : '');
   }
 
+  // Kolom rahasia dicek per kata utuh, supaya "Shipping Address" atau "Pinjaman" tidak dikira PIN.
+  // Nama seperti txtPassword, user_pin, otpCode dipecah dulu jadi kata.
+  function isSecretName(s) {
+    const words = String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.\[\]]+/g, ' ').toLowerCase();
+    return /\b(password|passwd|pass|pwd|kata ?sandi|sandi|pin|otp|cvv|cvc|secret|token|one-time-code|current-password|new-password)\b/.test(words);
+  }
+
   function fieldLabel(el) {
     return noStar(clean(el.getAttribute('aria-label')) || labelFor(el) || clean(el.getAttribute('placeholder')) ||
       clean(el.getAttribute('name')) || clean(el.id) || 'isian');
@@ -135,7 +142,7 @@ module.exports = String.raw`
       return;
     }
     if (el.matches(FIELD)) {
-      const sensitive = el.type === 'password' || /pass|sandi|pin|otp|cvv|secret|token/i.test((el.name || '') + ' ' + (el.id || '') + ' ' + label);
+      const sensitive = el.type === 'password' || isSecretName((el.name || '') + ' ' + (el.id || '') + ' ' + label + ' ' + (el.getAttribute('autocomplete') || ''));
       send({ type: 'fill', label, role: 'textbox', value: sensitive ? '' : String(el.value || '').slice(0, 500), masked: sensitive,
         selectors: selectorsOf(el, 'textbox', label), bbox: box(el), url: location.href, page_title: document.title });
     }

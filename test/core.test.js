@@ -8,10 +8,11 @@ const { chromium } = require('playwright');
 
 const db = require('../src/main/db');
 const { Recorder } = require('../src/main/recorder');
-const { replay } = require('../src/main/replayer');
+const { replay, isDanger, isSkipped } = require('../src/main/replayer');
+const { findPages } = require('../src/main/pdf-pages');
 const { writeSteps } = require('../src/main/writer');
 const { exportDocx } = require('../src/main/export-docx');
-const { buildHtml } = require('../src/main/export-html');
+const { buildHtml, buildPdfHtml } = require('../src/main/export-html');
 
 const launchExtra = process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {};
 const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('  ✓ ' + m); };
@@ -97,6 +98,30 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   await pg.pdf({ path: path.join(dir, 'manual.pdf'), format: 'A4', printBackground: true });
   await b.close();
   assert(fs.existsSync(path.join(dir, 'manual.pdf')), 'pdf dibuat dari HTML');
+
+  // nomor halaman daftar isi (render dua kali)
+  const p1 = buildPdfHtml({ db, bookId, scope: { type: 'all' }, userName: 'Penguji' });
+  const { pages } = await findPages(fs.readFileSync(path.join(dir, 'manual.pdf')), p1.needles, 3);
+  assert(Object.keys(pages).length === p1.needles.length && Object.values(pages).every((x) => x >= 3), 'halaman tiap judul ditemukan untuk daftar isi');
+  assert(!p1.html.includes('class="wm"') && p1.headerTemplate.includes('Penguji'), 'tanda unduhan pindah ke header, tidak menimpa isi');
+
+  // aturan mode aman & lewati replay
+  assert(isDanger({ type: 'click', label: 'Simpan' }) && isDanger({ type: 'click', label: 'Delete' }) && !isDanger({ type: 'click', label: 'New Request' }), 'tombol Simpan/Delete dianggap mengubah data');
+  assert(!isDanger({ type: 'click', label: 'Simpan', danger: 0 }) && isDanger({ type: 'click', label: 'Lihat', danger: 1 }), 'tanda manual tombol berbahaya dihormati');
+  assert(isSkipped({ type: 'click', hidden: 1 }) && !isSkipped({ type: 'fill', hidden: 1 }) && isSkipped({ type: 'manual' }), 'langkah tersembunyi: klik dilewati, isian tetap jalan');
+
+  // hapus bisa diurungkan, urutan bisa diseret
+  const ls = db.listSteps(recId).filter((s) => s.type !== 'section');
+  db.deleteStep(ls[1].id, { soft: true });
+  assert(!db.listSteps(recId).some((s) => s.id === ls[1].id), 'langkah terhapus hilang dari daftar');
+  db.restoreStep(ls[1].id);
+  assert(db.listSteps(recId).some((s) => s.id === ls[1].id) && fs.existsSync(ls[1].shot_path), 'urungkan hapus mengembalikan langkah dan gambarnya');
+  db.moveStepBefore(ls[3].id, ls[0].id);
+  assert(db.listSteps(recId)[0].id === ls[3].id, 'pindah langkah lewat seret');
+  const mid = db.addManualStep(recId, ls[0].id, 'Unggah dokumen pendukung.');
+  const after2 = db.listSteps(recId);
+  assert(after2[after2.findIndex((s) => s.id === ls[0].id) + 1].id === mid, 'langkah manual masuk tepat setelah langkah terpilih');
+  assert(db.searchSteps(bookId, 'dokumen pendukung').includes(part), 'pencarian menemukan isi langkah');
   db.saveNow();
   console.log('\nSEMUA TES LULUS. Output di', dir);
 })().catch((e) => { console.error(e); process.exit(1); });

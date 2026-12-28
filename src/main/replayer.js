@@ -9,6 +9,38 @@ const { decorate, undecorate } = require('./inject/page-helpers');
 
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
+// Tombol yang mengubah data di aplikasi asli. Di mode aman tombol ini tidak diklik saat replay
+// (hanya difoto), supaya "Perbarui screenshot" tidak membuat data dobel atau menghapus data.
+const DANGER_RE = /^(simpan|save|submit|kirim|send|hapus|delete|remove|approve|setujui|reject|tolak|bayar|pay|posting|post|publish|confirm|konfirmasi|request|ajukan|perbarui|update)\b/i;
+function isDanger(step) {
+  if (step.type !== 'click') return false;
+  if (step.danger === 1) return true;
+  if (step.danger === 0) return false;
+  return DANGER_RE.test(String(step.label || '').trim());
+}
+// Langkah yang disembunyikan tetap dijalankan (isian formulir tetap diisi) kecuali klik/buka halaman
+// yang disembunyikan, misalnya salah klik. Pengguna bisa mengatur sendiri lewat skip_replay.
+function isSkipped(step) {
+  if (step.type === 'manual') return true;
+  if (step.skip_replay === 1) return true;
+  if (step.skip_replay === 0) return false;
+  return !!step.hidden && (step.type === 'click' || step.type === 'navigate');
+}
+// kolom yang ditandai "selalu samarkan" diubah jadi selector CSS untuk ditutup di setiap gambar
+function maskSelectors(steps) {
+  const out = [];
+  for (const s of steps) {
+    if (!s.mask_field) continue;
+    for (const sel of s.selectors || []) {
+      if (sel.kind === 'id') out.push(`[id="${esc(sel.value)}"]`);
+      else if (sel.kind === 'name') out.push(`${sel.tag || ''}[name="${esc(sel.value)}"]`);
+      else if (sel.kind === 'testid') out.push(`[data-testid="${esc(sel.value)}"]`);
+      else if (sel.kind === 'css') out.push(sel.value);
+    }
+  }
+  return [...new Set(out)];
+}
+
 function locatorFor(page, s) {
   switch (s.kind) {
     case 'testid': return page.locator(`[data-testid="${esc(s.value)}"], [data-test="${esc(s.value)}"], [data-cy="${esc(s.value)}"]`);
@@ -54,11 +86,60 @@ async function shoot(page, file, box, opts) {
   await page.evaluate(undecorate).catch(() => {});
 }
 
-async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {}, headless = true, maskPatterns = true, secrets = {}, onProgress = () => {}, control = {} }) {
+// Menjalankan satu langkah. Mengembalikan struktur formulir di sekitar elemen (untuk teks panjang).
+async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, warnings, dangerSkipped, shoot: doShoot }) {
+  if (step.type === 'navigate') {
+    if (i === 0 || page.url() !== step.url) await page.goto(step.url, { waitUntil: 'domcontentloaded' });
+    await settle(page);
+    if (doShoot) await shoot(page, file, null, shotOpts);
+    return null;
+  }
+  const r = await resolve(page, step.selectors);
+  if (!r) throw new Error(`Elemen “${step.label}” tidak ditemukan. Mungkin tampilannya berubah.`);
+  await r.loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+  const fctx = await r.loc.evaluate(formContext).catch(() => null);
+  let note = '';
+  if (step.type === 'click') {
+    const bb = await r.loc.boundingBox();
+    if (doShoot) await shoot(page, file, bb, shotOpts);
+    if (safeMode && isDanger(step)) {
+      // mode aman: tombol yang mengubah data tidak ditekan
+      dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
+      return fctx;
+    }
+    await r.loc.click({ timeout: 6000 });
+  } else {
+    if (step.type === 'fill') {
+      const v = step.masked ? (secrets[step.id] ?? secrets[`label:${step.label}`] ?? secrets.default ?? '') : step.value;
+      if (step.masked && !v) note = 'Kolom rahasia dilewati karena kata sandi tidak diisi saat replay.';
+      else await r.loc.fill(v, { timeout: 6000 });
+    } else if (step.type === 'select') {
+      await r.loc.selectOption({ label: step.value }, { timeout: 6000 }).catch(() => r.loc.selectOption(step.value, { timeout: 6000 }));
+    } else if (step.type === 'check') {
+      await r.loc.setChecked(step.value === '1', { timeout: 6000 });
+    }
+    if (doShoot) {
+      // untuk centang/radio, kotak penanda melingkupi label-nya juga
+      const bb = step.type === 'check'
+        ? await r.loc.evaluate((el) => { const t = el.closest('label') || el; const b = t.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })
+        : await r.loc.boundingBox();
+      await shoot(page, file, bb, shotOpts);
+    }
+  }
+  if (note) warnings.push({ step: i + 1, note });
+  await settle(page);
+  return fctx;
+}
+
+async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {}, headless = true, maskPatterns = true, secrets = {}, onProgress = () => {}, control = {}, safeMode = true, renderBlur = null }) {
   const rec = db.getRecording(recordingId);
   const prevStatus = rec ? rec.status : '';
   if (!rec) throw new Error('Rekaman tidak ditemukan.');
-  const steps = db.listSteps(recordingId).filter((s) => s.type !== 'section' && !s.hidden);
+  const all = db.listSteps(recordingId);
+  const steps = all.filter((s) => s.type !== 'section' && !isSkipped(s));
+  const extraMasks = maskSelectors(all);
+  const shotOpts = { maskPatterns, extraMasks };
+  const dangerSkipped = [];
   const dir = path.join(shotsDir, `rec-${recordingId}`);
   fs.mkdirSync(dir, { recursive: true });
   db.updateRecording(recordingId, { status: 'processing', error: '', failed_step: null });
@@ -92,49 +173,43 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       const file = path.join(dir, `s${step.id}-${Date.now()}.png`);
       let fctx = null;
       try {
-        if (step.type === 'navigate') {
-          if (i === 0 || page.url() !== step.url) await page.goto(step.url, { waitUntil: 'domcontentloaded' });
-          await settle(page);
-          await shoot(page, file, null, { maskPatterns });
-        } else {
-          const r = await resolve(page, step.selectors);
-          if (!r) throw new Error(`Elemen “${step.label}” tidak ditemukan. Mungkin tampilannya berubah.`);
-          await r.loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-          // baca struktur formulir di sekitar elemen (judul, kolom, tanda wajib, tombol)
-          fctx = await r.loc.evaluate(formContext).catch(() => null);
-          let note = '';
-          if (step.type === 'click') {
-            const bb = await r.loc.boundingBox();
-            await shoot(page, file, bb, { maskPatterns });
-            await r.loc.click({ timeout: 6000 });
-          } else {
-            if (step.type === 'fill') {
-              const v = step.masked ? (secrets[step.id] ?? secrets.default ?? '') : step.value;
-              if (step.masked && !v) note = 'Kolom rahasia dilewati karena kata sandi tidak diisi saat replay.';
-              else await r.loc.fill(v, { timeout: 6000 });
-            } else if (step.type === 'select') {
-              await r.loc.selectOption({ label: step.value }, { timeout: 6000 }).catch(() => r.loc.selectOption(step.value, { timeout: 6000 }));
-            } else if (step.type === 'check') {
-              await r.loc.setChecked(step.value === '1', { timeout: 6000 });
-            }
-            // untuk centang/radio, kotak penanda melingkupi label-nya juga
-            const bb = step.type === 'check'
-              ? await r.loc.evaluate((el) => { const t = el.closest('label') || el; const b = t.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })
-              : await r.loc.boundingBox();
-            await shoot(page, file, bb, { maskPatterns });
+        let attempt = 0;
+        // satu langkah dicoba maksimal 2 kali; percobaan kedua membuka ulang halaman langkah itu
+        // (berguna setelah tombol berbahaya dilewati di mode aman, atau ada jendela yang masih terbuka)
+        for (;;) {
+          try {
+            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, warnings, dangerSkipped, shoot: !step.hidden });
+            break;
+          } catch (err) {
+            if (attempt++ >= 1 || control.cancelled || !step.url || step.type === 'navigate') throw err;
+            await page.goto(step.url, { waitUntil: 'domcontentloaded' }).catch(() => {});
+            await settle(page);
           }
-          if (note) warnings.push({ step: i + 1, note });
-          await settle(page);
         }
-        const old = db.getStep(step.id);
-        if (old && old.shot_path && old.shot_path !== file && fs.existsSync(old.shot_path)) fs.unlink(old.shot_path, () => {});
-        if (old && old.rendered_path && fs.existsSync(old.rendered_path)) fs.unlink(old.rendered_path, () => {});
-        db.updateStep(step.id, { shot_path: file, rendered_path: '', status: 'ok', error: '', ...(fctx ? { context: fctx } : {}) });
+        if (!step.hidden) {
+          const old = db.getStep(step.id);
+          // gambar sebelumnya disimpan satu versi untuk dibandingkan; versi yang lebih lama dihapus
+          if (old && old.prev_shot_path && old.prev_shot_path !== old.shot_path && fs.existsSync(old.prev_shot_path)) fs.unlink(old.prev_shot_path, () => {});
+          if (old && old.rendered_path && fs.existsSync(old.rendered_path)) fs.unlink(old.rendered_path, () => {});
+          const prev = old && old.shot_path && old.shot_path !== file && fs.existsSync(old.shot_path) ? old.shot_path : '';
+          const hasBlur = !!(old && old.redactions && old.redactions.length);
+          db.updateStep(step.id, { shot_path: file, prev_shot_path: prev, rendered_path: '', blur_check: hasBlur ? 1 : 0, status: 'ok', error: '', ...(fctx ? { context: fctx } : {}) });
+          // blur manual langsung dipasang ulang di gambar baru, supaya ekspor tidak pernah memakai gambar tanpa blur
+          if (hasBlur && renderBlur) {
+            try { await renderBlur(db.getStep(step.id)); } catch (err) { warnings.push({ step: i + 1, note: 'Blur manual belum bisa dipasang ulang: ' + err.message }); }
+          }
+        } else {
+          db.updateStep(step.id, { status: 'ok', error: '' });
+        }
       } catch (e) {
         if (control.cancelled) break;   // dibatalkan pengguna: jangan tandai langkah sebagai gagal
         const msg = (e && e.message ? e.message : String(e)).split('\n')[0];
-        await page.screenshot({ path: file }).catch(() => {});
-        db.updateStep(step.id, { status: 'gagal', error: msg, shot_path: fs.existsSync(file) ? file : step.shot_path });
+        await shoot(page, file, null, shotOpts).catch(() => page.screenshot({ path: file }).catch(() => {}));
+        // gambar saat gagal disimpan terpisah (sudah disensor), gambar di dokumen tetap yang lama
+        const oldErr = db.getStep(step.id);
+        if (oldErr && oldErr.error_shot && fs.existsSync(oldErr.error_shot)) fs.unlink(oldErr.error_shot, () => {});
+        const hasFile = fs.existsSync(file);
+        db.updateStep(step.id, { status: 'gagal', error: msg, error_shot: hasFile ? file : '', ...(!step.shot_path && hasFile ? { shot_path: file } : {}) });
         db.updateRecording(recordingId, { status: 'failed', error: msg, failed_step: step.id });
         return { ok: false, failedIndex: i, failedStepId: step.id, error: msg, warnings };
       }
@@ -144,10 +219,10 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
       return { ok: false, cancelled: true, error: 'Dibatalkan', warnings };
     }
     db.updateRecording(recordingId, { status: 'ready', error: '', failed_step: null, replayed_at: new Date().toISOString() });
-    return { ok: true, count: steps.length, warnings };
+    return { ok: true, count: steps.length, warnings, dangerSkipped };
   } finally {
     await ctx.close().catch(() => {});
   }
 }
 
-module.exports = { replay, resolve };
+module.exports = { replay, resolve, isDanger, isSkipped, DANGER_RE };

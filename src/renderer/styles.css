@@ -228,3 +228,13 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 
 .ai-btn { color: var(--g); border-color: var(--mint); background: var(--gs); }
 .ai-btn:hover:not(:disabled) { background: #C9F7E0; }
+
+/* perbandingan gambar, peringatan blur, opsi replay, toast dengan tombol */
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.warn-box { background: var(--ams); color: var(--am); }
+.opts { margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.opts .sw-row { padding: 7px 0; gap: 12px; font-size: 13px; }
+#toast.act { pointer-events: auto; }
+#toast button { margin-left: 12px; background: var(--brand); color: var(--g); border-radius: 6px; padding: 4px 10px; font-weight: 700; }
+.it.drag-over { box-shadow: 0 -3px 0 var(--brand); }
+.sheet .pt { font-size: 8.5px; line-height: 1.45; margin: 4px 0; color: var(--ink); }

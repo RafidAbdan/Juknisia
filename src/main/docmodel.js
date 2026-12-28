@@ -54,7 +54,14 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
           continue;
         }
         if (s.hidden) continue;
-        const img = [s.rendered_path, s.shot_path].find((p) => p && fs.existsSync(p)) || '';
+        // gambar dengan blur manual WAJIB memakai versi yang sudah diblur; kalau belum ada, ekspor ditolak
+        const hasBlur = s.redactions && s.redactions.length;
+        if (hasBlur && !(s.rendered_path && fs.existsSync(s.rendered_path))) {
+          const err = new Error(`Blur manual di ${n.number} ${n.title}, langkah "${s.label}", belum terpasang. Buka editor bagian itu lalu coba ekspor lagi.`);
+          err.code = 'BLUR_MISSING';
+          throw err;
+        }
+        const img = hasBlur ? s.rendered_path : [s.shot_path].find((p) => p && fs.existsSync(p)) || '';
         let figNo = '';
         if (img) {
           const b = n.bab_index || 0;

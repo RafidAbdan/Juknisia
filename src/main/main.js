@@ -12,8 +12,10 @@ const { Recorder } = require('./recorder');
 const { replay } = require('./replayer');
 const { writeSteps, improveStep, checkOllama } = require('./writer');
 const { exportDocx } = require('./export-docx');
-const { buildHtml } = require('./export-html');
+const { buildHtml, buildPdfHtml } = require('./export-html');
+const { findPages } = require('./pdf-pages');
 const { renderCoverPdf, renderCoverPng } = require('./cover');
+const { renderBlurFile, closeBlurWindow } = require('./blur');
 const { PDFDocument } = require('pdf-lib');
 
 // Catatan error ke file log-app.txt di folder aplikasi, supaya kalau aplikasi tertutup sendiri penyebabnya kelihatan.
@@ -147,6 +149,7 @@ async function startApp() {
   await db.init(DATA());
   if (migratedFrom) { try { const n = db.rewritePaths(migratedFrom, DATA()); logErr('info', `data dipindah dari ${migratedFrom}, ${n} path diperbarui`); } catch (e) { logErr('rewritePaths', e); } }
   try { const n = db.resetStuck(); if (n) logErr('info', n + ' rekaman dengan status nyangkut dibereskan'); } catch (e) { logErr('resetStuck', e); }
+  try { db.purgeDeletedSteps(); } catch (e) { logErr('purgeDeletedSteps', e); }
   fs.mkdirSync(SHOTS(), { recursive: true });
   protocol.handle('lk', async (req) => {
     const u = new URL(req.url);
@@ -165,6 +168,7 @@ async function startApp() {
 
 app.on('window-all-closed', async () => {
   if (recorder && recorder.active) await recorder.stop().catch(() => {});
+  closeBlurWindow();
   db.saveNow();
   app.quit();
 });
@@ -226,8 +230,8 @@ handle('rec:start', async (nodeId, startUrl) => {
   if (recorder && recorder.active) throw new Error('Perekaman lain masih berjalan.');
   if (!/^(https?|file):/i.test(startUrl)) throw new Error('Alamat awal harus diawali http://, https://, atau file://');
   db.setSettings({ last_url: startUrl });
+  // rekaman baru berstatus "recording" dan belum menggantikan isi lama di buku sampai selesai diproses
   const recId = db.createRecording(nodeId, startUrl);
-  db.updateNode(nodeId, { needs_update: 0, is_final: 0 });
   recorder = new Recorder({ db, profileDir: PROFILE(), launchExtra: browserInfo().launchExtra });
   recorder.on('step', (s) => send('rec:step', s));
   recorder.on('closed', () => send('rec:closed', { recordingId: recId }));
@@ -237,7 +241,8 @@ handle('rec:start', async (nodeId, startUrl) => {
   try {
     await recorder.start({ recordingId: recId, startUrl, number: node.number || '', title: node.title || '' });
   } catch (e) {
-    db.updateRecording(recId, { status: 'failed', error: e.message });
+    try { await recorder.stop(); } catch (_) {}
+    db.deleteRecordingData(recId);
     recorder = null;
     throw new Error('Browser gagal dibuka: ' + e.message.split('\n')[0]);
   }
@@ -253,13 +258,20 @@ handle('rec:stop', async () => {
 });
 handle('rec:cancel', async (recordingId) => {
   if (recorder) { await recorder.stop(); recorder = null; }
-  if (recordingId) {
-    for (const s of db.listSteps(recordingId)) db.deleteStep(s.id);
-    db.updateRecording(recordingId, { status: 'failed', error: 'Dibatalkan' });
-  }
+  // rekaman yang dibatalkan dibuang seluruhnya; isi lama bagian itu tetap tampil di buku
+  if (recordingId) db.deleteRecordingData(recordingId);
+  db.saveNow();
   return true;
 });
-handle('rec:masked', (recordingId) => db.listSteps(recordingId).filter((s) => s.type === 'fill' && s.masked && !s.hidden).map((s) => ({ id: s.id, label: s.label })));
+// kolom rahasia dikelompokkan per nama kolom: kolom bernama sama cukup ditanya sekali
+handle('rec:masked', (recordingId) => {
+  const groups = {};
+  for (const s of db.listSteps(recordingId)) {
+    if (s.type !== 'fill' || !s.masked || s.skip_replay === 1) continue;
+    (groups[s.label] ||= { label: s.label, ids: [] }).ids.push(s.id);
+  }
+  return Object.values(groups);
+});
 
 // ---------- proses: replay bersih + tulis langkah ----------
 // status proses yang sedang berjalan, supaya bisa dibatalkan dari tampilan
@@ -275,8 +287,22 @@ async function runReplay(recordingId, secrets) {
     headless: st.replay_headless !== '0',
     maskPatterns: st.mask_patterns !== '0',
     secrets: secrets || {},
+    safeMode: st.safe_replay !== '0',
+    renderBlur: (step) => renderBlurFile(BrowserWindow, db, step),
     onProgress: (p) => send('proc:progress', { phase: 'replay', ...p })
   });
+}
+
+// Sebelum ekspor: pastikan semua blur manual sudah terpasang di gambar terbaru
+async function ensureBlurred(bookId) {
+  for (const n of db.getTree(bookId)) {
+    if (n.level !== 3 || !n.recording) continue;
+    for (const s of db.listSteps(n.recording.id)) {
+      if (s.hidden || !s.redactions || !s.redactions.length) continue;
+      if (s.rendered_path && fs.existsSync(s.rendered_path)) continue;
+      await renderBlurFile(BrowserWindow, db, s).catch((e) => logErr('blur sebelum ekspor', e));
+    }
+  }
 }
 
 handle('process:cancel', async () => {
@@ -296,6 +322,9 @@ handle('process:run', async (recordingId, opts = {}) => {
     const node = db.findNode(rec.node_id);
     const rp = await runReplay(recordingId, opts.secrets);
     if (j.cancelled) return { replay: rp, writer: null, nodeId: node.id, cancelled: true };
+    // rekaman baru sudah jadi: sekarang baru isi lama bagian ini diganti
+    db.updateNode(node.id, { needs_update: 0, is_final: 0 });
+    if (rp.ok) db.dropOlderRecordings(node.id, recordingId);
     send('proc:progress', { phase: 'write', label: 'Menulis kalimat langkah…' });
     const w = await writeSteps({ db, settings: db.getSettings(), recordingId, nodeTitle: node.title, keepEdited: true, signal: j.abort.signal, onProgress: (m) => send('proc:progress', { phase: 'write', label: m }) });
     if (!node.intro) db.updateNode(node.id, { intro: w.intro });
@@ -350,7 +379,9 @@ handle('ai:rewrite', async (recordingId, nodeTitle, overwriteEdited) => {
 handle('steps:list', (recordingId) => db.listSteps(recordingId));
 handle('step:update', (id, fields) => db.updateStep(id, fields));
 handle('step:move', (id, dir) => db.moveStep(id, dir));
-handle('step:delete', (id) => db.deleteStep(id));
+handle('step:delete', (id) => db.deleteStep(id, { soft: true }));
+handle('step:restore', (id) => db.restoreStep(id));
+handle('step:moveBefore', (id, beforeId) => db.moveStepBefore(id, beforeId));
 handle('step:addSection', (beforeStepId, title) => db.insertSectionBefore(beforeStepId, title));
 handle('step:saveRendered', (id, dataUrl) => {
   const s = db.getStep(id);
@@ -359,6 +390,22 @@ handle('step:saveRendered', (id, dataUrl) => {
   fs.writeFileSync(out, Buffer.from(dataUrl.split(',')[1], 'base64'));
   if (s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
   return db.updateStep(id, { rendered_path: out });
+});
+handle('step:addManual', (recId, afterId, text) => db.addManualStep(recId, afterId, text));
+handle('search:steps', (bookId, q) => (String(q || '').trim().length < 2 ? [] : db.searchSteps(bookId, q.trim())));
+// ganti gambar langkah dengan file sendiri; gambar lama disimpan untuk perbandingan
+handle('step:replaceImage', async (id) => {
+  const s = db.getStep(id);
+  if (!s) throw new Error('Langkah tidak ditemukan.');
+  const pick = await dialog.showOpenDialog(win, { title: 'Pilih gambar', properties: ['openFile'], filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg'] }] });
+  if (pick.canceled || !pick.filePaths[0]) return null;
+  const dir = path.join(SHOTS(), 'rec' + s.recording_id);
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, `manual-${id}-${Date.now()}${path.extname(pick.filePaths[0]).toLowerCase()}`);
+  fs.copyFileSync(pick.filePaths[0], out);
+  if (s.prev_shot_path && fs.existsSync(s.prev_shot_path)) fs.unlink(s.prev_shot_path, () => {});
+  if (s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
+  return db.updateStep(id, { shot_path: out, prev_shot_path: s.shot_path || '', rendered_path: '', redactions: [], blur_check: 0, status: 'ok', error: '' });
 });
 handle('step:clearRendered', (id) => {
   const s = db.getStep(id);
@@ -378,16 +425,28 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
   });
   if (pick.canceled || !pick.filePath) return null;
+  await ensureBlurred(bookId);
   const scopeLabel = scope.type === 'bab' ? `Bab terpilih` : scope.type === 'final' ? 'Bagian final saja' : 'Seluruh buku';
   if (format === 'pdf') {
     let coverPdf = null;
     try { coverPdf = await renderCoverPdf({ BrowserWindow, title: book.title, subtitle: book.subtitle }); } catch (e) { logErr('sampul PDF', e); }
-    const html = buildHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf });
+    // render dua kali: pertama untuk mencari halaman tiap judul, kedua dengan nomor halaman di daftar isi
     const tmp = path.join(os.tmpdir(), `juknisia-${Date.now()}.html`);
-    fs.writeFileSync(tmp, html, 'utf8');
     const pw = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
-    await pw.loadFile(tmp);
-    const pdf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: '<div style="width:100%;text-align:center;font-size:9px;font-family:Times New Roman"><span class="pageNumber"></span></div>', margins: { marginType: 'custom', top: 1.18, bottom: 1.18, left: 1.57, right: 1.18 } });
+    const printOnce = async (pageNums) => {
+      const part = buildPdfHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf, pageNums });
+      fs.writeFileSync(tmp, part.html, 'utf8');
+      await pw.loadFile(tmp);
+      const buf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: part.headerTemplate, footerTemplate: '<div style="width:100%;text-align:center;font-size:9px;font-family:Times New Roman"><span class="pageNumber"></span></div>', margins: { marginType: 'custom', top: 1.18, bottom: 1.18, left: 1.57, right: 1.18 } });
+      return { buf, needles: part.needles };
+    };
+    let { buf: pdf, needles } = await printOnce(null);
+    try {
+      if (toc !== false && needles.length) {
+        const { pages } = await findPages(pdf, needles, coverPdf ? 2 : 3);
+        if (Object.keys(pages).length) pdf = (await printOnce(pages)).buf;
+      }
+    } catch (e) { logErr('toc-pages', e); }
     pw.destroy();
     let out = pdf;
     if (coverPdf) {

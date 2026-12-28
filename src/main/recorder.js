@@ -47,7 +47,15 @@ class Recorder extends EventEmitter {
     const page = this.ctx.pages()[0] || (await this.ctx.newPage());
     this._attach(page);
     this.booting = true;
-    await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
+    try {
+      await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    } catch (e) {
+      // alamat gagal dibuka: tutup browser supaya profilnya tidak terkunci untuk rekaman berikutnya
+      this.stopping = true;
+      const c = this.ctx; this.ctx = null;
+      if (c) await c.close().catch(() => {});
+      throw new Error('Alamat tidak bisa dibuka (' + String(e.message || e).split('\n')[0] + ')');
+    }
     this.booting = false;
     this.lastUrl = page.url();
     const pt = await page.title().catch(() => '');

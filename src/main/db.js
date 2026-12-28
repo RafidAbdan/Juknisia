@@ -86,6 +86,7 @@ const DEFAULT_SETTINGS = {
   replay_headless: '1',
   last_url: '',
   mask_patterns: '1',
+  safe_replay: '1',           // mode aman: tombol Simpan/Hapus/Kirim tidak ditekan saat replay
   browser: 'chrome'
 };
 
@@ -98,6 +99,16 @@ async function init(dataDir) {
   db.exec(SCHEMA);
   // migrasi ringan untuk database lama
   try { db.exec("ALTER TABLE steps ADD COLUMN context TEXT DEFAULT ''"); } catch (_) {}
+  // kolom tambahan (versi perbaikan): mode aman, lewati replay, samarkan kolom, cek blur, gambar lama, hapus sementara
+  for (const col of [
+    'danger INTEGER',            // 1 = tombol berbahaya (Simpan/Hapus/...), null = deteksi otomatis
+    'skip_replay INTEGER',       // 1 = lewati saat replay, 0 = tetap dijalankan, null = otomatis
+    'mask_field INTEGER DEFAULT 0', // 1 = kolom ini selalu disamarkan di semua gambar
+    'blur_check INTEGER DEFAULT 0', // 1 = gambar baru, posisi blur manual perlu dicek
+    "prev_shot_path TEXT DEFAULT ''", // gambar sebelum replay terakhir (untuk dibandingkan)
+    'deleted INTEGER DEFAULT 0',    // dihapus sementara (bisa diurungkan)
+    "error_shot TEXT DEFAULT ''"    // gambar (tersensor) saat replay gagal, tidak dipakai di dokumen
+  ]) { try { db.exec('ALTER TABLE steps ADD COLUMN ' + col); } catch (_) {} }
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', [k, v], false);
   }
@@ -200,11 +211,24 @@ function moveNode(id, dir) {
   sibs.forEach((s, k) => run('UPDATE nodes SET sort = ? WHERE id = ?', [k + 1, s.id], false));
   scheduleSave();
 }
-function deleteNodeData(nodeId) {
-  for (const r of all('SELECT id FROM recordings WHERE node_id = ?', [nodeId])) {
-    run('DELETE FROM steps WHERE recording_id = ?', [r.id], false);
+// hapus file gambar milik langkah-langkah (screenshot, versi blur, gambar lama, foto saat rekam)
+function unlinkStepFiles(rows) {
+  for (const r of rows) {
+    for (const f of [r.shot_path, r.rendered_path, r.prev_shot_path, r.error_shot]) {
+      if (f) { try { fs.unlinkSync(f); } catch (_) {} }
+    }
   }
-  run('DELETE FROM recordings WHERE node_id = ?', [nodeId], false);
+}
+function deleteRecordingData(recId) {
+  const rows = all('SELECT * FROM steps WHERE recording_id = ?', [recId]);
+  unlinkStepFiles(rows);
+  const dirs = new Set(rows.map((r) => r.shot_path && path.dirname(r.shot_path)).filter(Boolean));
+  for (const dir of dirs) { try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch (_) {} }
+  run('DELETE FROM steps WHERE recording_id = ?', [recId], false);
+  run('DELETE FROM recordings WHERE id = ?', [recId], false);
+}
+function deleteNodeData(nodeId) {
+  for (const r of all('SELECT id FROM recordings WHERE node_id = ?', [nodeId])) deleteRecordingData(r.id);
 }
 function deleteNode(id) {
   const kids = all('SELECT id FROM nodes WHERE parent_id = ?', [id]);
@@ -213,8 +237,15 @@ function deleteNode(id) {
   run('DELETE FROM nodes WHERE id = ?', [id]);
 }
 
+// rekaman yang ditampilkan di buku: yang terbaru, kecuali yang masih direkam atau dibatalkan,
+// supaya rekam ulang yang belum selesai tidak menggantikan isi lama
 function latestRecording(nodeId) {
-  return get('SELECT * FROM recordings WHERE node_id = ? ORDER BY id DESC LIMIT 1', [nodeId]);
+  return get("SELECT * FROM recordings WHERE node_id = ? AND status NOT IN ('recording', 'cancelled') ORDER BY id DESC LIMIT 1", [nodeId]);
+}
+// setelah rekaman baru selesai diproses, rekaman lama bagian itu dibuang (beserta filenya)
+function dropOlderRecordings(nodeId, keepId) {
+  for (const r of all('SELECT id FROM recordings WHERE node_id = ? AND id != ?', [nodeId, keepId])) deleteRecordingData(r.id);
+  saveNow();
 }
 
 // Saat aplikasi baru dibuka tidak ada proses yang berjalan, jadi status "processing"/"recording"
@@ -233,6 +264,8 @@ function rewritePaths(oldPrefix, newPrefix) {
 function resetStuck() {
   const stuck = all("SELECT * FROM recordings WHERE status IN ('processing', 'recording')");
   for (const r of stuck) {
+    // rekaman yang tidak sempat selesai direkam dianggap batal, jadi tidak menggantikan isi lama
+    if (r.status === 'recording') { run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', ['cancelled', 'Rekaman terhenti sebelum selesai.', r.id], false); continue; }
     const c = get("SELECT COUNT(*) AS n, SUM(CASE WHEN shot_path != '' THEN 1 ELSE 0 END) AS s FROM steps WHERE recording_id = ? AND type != 'section'", [r.id]);
     if (c.n && c.s) run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', ['ready', '', r.id], false);
     else if (c.n) run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', ['failed', 'Proses sebelumnya terhenti. Klik Perbarui screenshot untuk mengulang.', r.id], false);
@@ -266,7 +299,7 @@ function getTree(bookId) {
       const k = i + 1;
       const number = n.level === 1 ? String(k) : `${prefix}.${k}`;
       const rec = n.level === 3 ? latestRecording(n.id) : null;
-      const stepCount = rec ? get(`SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0`, [rec.id]).c : 0;
+      const stepCount = rec ? get(`SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0 AND deleted = 0`, [rec.id]).c : 0;
       out.push({
         ...n,
         number,
@@ -312,7 +345,7 @@ function getRecording(id) {
   return get('SELECT * FROM recordings WHERE id = ?', [id]);
 }
 
-const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context'];
+const STEP_FIELDS = ['sort', 'type', 'label', 'role', 'selectors', 'value', 'masked', 'url', 'page_title', 'bbox', 'section_title', 'text', 'caption', 'ai', 'edited', 'hidden', 'shot_path', 'rendered_path', 'redactions', 'status', 'error', 'context', 'danger', 'skip_replay', 'mask_field', 'blur_check', 'prev_shot_path', 'deleted', 'error_shot'];
 
 function normStep(s) {
   const o = {};
@@ -358,15 +391,25 @@ function getStep(id) {
   return parseStep(get('SELECT * FROM steps WHERE id = ?', [id]));
 }
 function listSteps(recordingId) {
-  return all('SELECT * FROM steps WHERE recording_id = ? ORDER BY sort, id', [recordingId]).map(parseStep);
+  return all('SELECT * FROM steps WHERE recording_id = ? AND deleted = 0 ORDER BY sort, id', [recordingId]).map(parseStep);
 }
-function deleteStep(id) {
+// hapus sementara: bisa diurungkan sampai aplikasi ditutup
+function deleteStep(id, { soft = false } = {}) {
+  if (soft) { run('UPDATE steps SET deleted = 1 WHERE id = ?', [id]); return; }
+  unlinkStepFiles(all('SELECT * FROM steps WHERE id = ?', [id]));
   run('DELETE FROM steps WHERE id = ?', [id]);
+}
+function restoreStep(id) { run('UPDATE steps SET deleted = 0 WHERE id = ?', [id]); }
+function purgeDeletedSteps() {
+  const rows = all('SELECT * FROM steps WHERE deleted = 1');
+  unlinkStepFiles(rows);
+  run('DELETE FROM steps WHERE deleted = 1');
+  return rows.length;
 }
 function moveStep(id, dir) {
   const s = get('SELECT * FROM steps WHERE id = ?', [id]);
   if (!s) return;
-  const sibs = all('SELECT id FROM steps WHERE recording_id = ? ORDER BY sort, id', [s.recording_id]);
+  const sibs = all('SELECT id FROM steps WHERE recording_id = ? AND deleted = 0 ORDER BY sort, id', [s.recording_id]);
   const i = sibs.findIndex((x) => x.id === id);
   const j = i + (dir < 0 ? -1 : 1);
   if (j < 0 || j >= sibs.length) return;
@@ -374,11 +417,42 @@ function moveStep(id, dir) {
   sibs.forEach((x, k) => run('UPDATE steps SET sort = ? WHERE id = ?', [k + 1, x.id], false));
   scheduleSave();
 }
+// pindahkan langkah ke posisi sebelum langkah lain (geser dengan mouse); beforeId null = paling akhir
+function moveStepBefore(id, beforeId) {
+  const s = get('SELECT * FROM steps WHERE id = ?', [id]);
+  if (!s || id === beforeId) return;
+  const sibs = all('SELECT id FROM steps WHERE recording_id = ? AND deleted = 0 ORDER BY sort, id', [s.recording_id]).map((x) => x.id).filter((x) => x !== id);
+  const at = beforeId ? sibs.indexOf(beforeId) : -1;
+  sibs.splice(at < 0 ? sibs.length : at, 0, id);
+  sibs.forEach((x, k) => run('UPDATE steps SET sort = ? WHERE id = ?', [k + 1, x], false));
+  scheduleSave();
+}
 function insertSectionBefore(stepId, title) {
   const s = get('SELECT * FROM steps WHERE id = ?', [stepId]);
   if (!s) return null;
   run('UPDATE steps SET sort = sort + 1 WHERE recording_id = ? AND sort >= ?', [s.recording_id, s.sort], false);
   return addStep(s.recording_id, { sort: s.sort, type: 'section', section_title: title });
+}
+
+// langkah manual: tidak direkam, tidak diputar ulang
+function addManualStep(recordingId, afterStepId, text) {
+  let sort;
+  const a = afterStepId ? get('SELECT * FROM steps WHERE id = ?', [afterStepId]) : null;
+  if (a && a.recording_id === recordingId) {
+    run('UPDATE steps SET sort = sort + 1 WHERE recording_id = ? AND sort > ?', [recordingId, a.sort], false);
+    sort = a.sort + 1;
+  }
+  return addStep(recordingId, { sort, type: 'manual', label: text, text, edited: 1, status: 'ok' });
+}
+
+// cari node yang isi langkahnya cocok (teks, label, caption, judul halaman)
+function searchSteps(bookId, q) {
+  const like = '%' + String(q || '').toLowerCase() + '%';
+  const rows = all(`SELECT DISTINCT r.node_id AS id FROM steps s JOIN recordings r ON r.id = s.recording_id JOIN nodes n ON n.id = r.node_id
+    WHERE n.book_id = ? AND s.deleted = 0 AND r.status NOT IN ('recording', 'cancelled')
+    AND (LOWER(s.text) LIKE ? OR LOWER(s.label) LIKE ? OR LOWER(s.caption) LIKE ? OR LOWER(s.section_title) LIKE ? OR LOWER(s.page_title) LIKE ? OR LOWER(n.intro) LIKE ?)`,
+    [bookId, like, like, like, like, like, like]);
+  return rows.map((r) => r.id);
 }
 
 // ---------- exports ----------
@@ -395,7 +469,8 @@ module.exports = {
   listBooks, createBook, updateBook, deleteBook,
   addNode, updateNode, moveNode, deleteNode, getTree, findNode, latestRecording, resetStuck, rewritePaths,
   createRecording, updateRecording, getRecording,
-  addStep, updateStep, getStep, listSteps, deleteStep, moveStep, insertSectionBefore,
+  addStep, updateStep, getStep, listSteps, deleteStep, restoreStep, purgeDeletedSteps, moveStep, moveStepBefore, insertSectionBefore,
+  dropOlderRecordings, deleteRecordingData, addManualStep, searchSteps,
   logExport, listExports,
   ROMAN
 };

@@ -32,11 +32,14 @@ function decorate(opts) {
   let masked = 0;
   if (maskPatterns) {
     const patterns = [
-      /[\w.+-]+@[\w-]+\.[\w.-]+/,                        // email
-      /(\+62|62|0)8\d{7,12}/,                             // nomor HP Indonesia
-      /\bRp\.?\s?\d{1,3}([.,]\d{3})+(,\d{2})?\b/i,        // nominal rupiah
-      /\b\d{16}\b/,                                       // NIK
-      /\b\d{10,15}\b/                                     // nomor rekening
+      /[\w.+-]+@[\w-]+\.[\w.-]+/,                                   // email
+      /(\+62|62|0)[\s.-]?8\d{1,3}[\s.-]?\d{3,4}[\s.-]?\d{2,5}/,        // nomor HP Indonesia (boleh pakai spasi/strip/titik)
+      /\b(Rp|IDR)\.?\s?\d[\d.,]{2,}/i,                               // nominal rupiah, dengan atau tanpa pemisah ribuan
+      /\b\d{1,3}([.,]\d{3}){2,}(,\d{2})?\b/,                           // nominal besar tanpa "Rp", mis. 12.500.000
+      /\b\d{2}\.\d{3}\.\d{3}\.\d[-.]\d{3}\.\d{3}\b/,                   // NPWP format lama 15 digit
+      /\b\d{15,16}\b/,                                               // NIK / NPWP 16 digit
+      /\b\d{4}[\s-]\d{4}[\s-]\d{4}[\s-]\d{4}\b/,                     // nomor kartu
+      /\b\d{10,14}\b/                                                // nomor rekening
     ];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
@@ -50,11 +53,13 @@ function decorate(opts) {
       range.selectNodeContents(node);
       for (const r of range.getClientRects()) { if (visibleAt(el, r)) { maskBox(r); masked++; } }
     }
-    document.querySelectorAll('input').forEach((inp) => {
+    // isi kolom formulir: input, textarea, dan pilihan dropdown juga dicek
+    document.querySelectorAll('input, textarea, select').forEach((inp) => {
       const r = inp.getBoundingClientRect();
       if (!visibleAt(inp, r)) return;
       if (inp.type === 'password' && inp.value) { maskBox(r); masked++; return; }
-      if (inp.value && patterns.some((p) => p.test(inp.value))) { maskBox(r); masked++; }
+      const val = inp.tagName === 'SELECT' ? (inp.selectedOptions && inp.selectedOptions[0] ? inp.selectedOptions[0].text : '') : inp.value;
+      if (val && patterns.some((p) => p.test(val))) { maskBox(r); masked++; }
     });
   }
   for (const sel of extraMasks || []) {

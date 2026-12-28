@@ -7,7 +7,8 @@
   "scripts": {
     "start": "electron .",
     "setup": "npm install && npx playwright install chromium",
-    "test:core": "node test/core.test.js"
+    "test:core": "node test/core.test.js",
+    "test:ui": "node test/ui.test.js"
   },
   "author": "Rafid Abdan Syakur",
   "license": "UNLICENSED",
@@ -15,7 +16,8 @@
     "docx": "^9.0.2",
     "pdf-lib": "^1.17.1",
     "playwright": "^1.48.0",
-    "sql.js": "^1.11.0"
+    "sql.js": "^1.11.0",
+    "pdfjs-dist": "4.10.38"
   },
   "devDependencies": {
     "electron": "^33.2.0"

@@ -738,7 +738,7 @@ function renderStepPanel(num) {
   const secTitle = info.sec >= 0 ? (S.ed.steps.filter((x) => x.type === 'section')[info.sec] || {}).section_title : '';
   const img = s.rendered_path || s.shot_path;
   const skipped = Aturan.dilewati(s);
-  const danger = Aturan.ditahan(s);
+  const danger = Aturan.ditahan(s, Aturan.tombolLogin(S.ed.steps));
   const safeOn = S.settings.safe_replay !== '0';
   const view = S.ed.view || 'now';   // now | compare | error
   const imgBox = (src, label) => `<div class="cmp-col"><div class="small muted" style="margin-bottom:4px">${label}</div><div class="shot"><img src="${lk(src)}" alt=""></div></div>`;

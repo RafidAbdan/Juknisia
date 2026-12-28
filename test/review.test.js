@@ -108,6 +108,29 @@ tes(5, 'ekspor ditahan selama posisi blur belum dicek, hanya dalam cakupan ekspo
   buildDocModel(db, buku, { type: 'all' });
 });
 
+// ---------------------------------------------------------------- 6
+const LOGIN = (submit) => `<form id="f"><input id="u"><input id="p" type="password"><button id="s">${submit}</button></form>
+<div id="home" hidden><button id="rh" onclick="hit('riwayat')">Request History</button><button id="ps" onclick="hit('slip')">Pay Slip</button><button id="rf" onclick="hit('filter')">Remove Filter</button><button id="dr" onclick="hit('HAPUS')">Hapus Riwayat</button></div>
+<script>f.onsubmit=(e)=>{e.preventDefault();hit('masuk');f.hidden=true;home.hidden=false;}</script>`;
+tes(6, 'tombol login "Submit" dan tombol navigasi tetap ditekan di mode aman', async () => {
+  const s = await server({ '/login': { html: LOGIN('Submit'), title: 'Login' } });
+  try {
+    const u = s.url + '/login';
+    const r = rekaman(u, [L.buka(u), L.isi('u', 'Username', 'rafid'), L.isi('p', 'Password', '', { masked: 1 }), L.klik('s', 'Submit'), L.klik('rh', 'Request History'), L.klik('ps', 'Pay Slip'), L.klik('rf', 'Remove Filter'), L.klik('dr', 'Hapus Riwayat')]);
+    const rp = await putar(r, { secrets: { default: 'x' } });
+    ok(rp.ok, 'replay gagal: ' + rp.error);
+    same(s.hits, ['masuk', 'riwayat', 'slip', 'filter'], 'yang ditekan');
+  } finally { await s.close(); }
+});
+tes(6, '"Submit" di formulir berkata sandi yang bukan halaman login tetap ditahan', () => {
+  const A = require('../src/shared/aturan');
+  const form = (x) => [L.isi('n', 'Nama', 'A', x), L.isi('p', 'Password', '', { masked: 1, ...x }), L.klik('s', 'Submit', x)].map((s, i) => ({ id: i + 1, ...s }));
+  const tekan = (steps) => A.rencana(steps).find((p) => p.label === 'Submit').tekan;
+  ok(tekan(form({ url: 'http://x/login' })), 'login harus ditekan');
+  ok(!tekan(form({ url: 'http://x/users/create', page_title: 'Tambah User' })), 'form tambah user harus ditahan');
+  ok(!tekan([{ id: 9, ...L.isi('q', 'Password Baru', '', { masked: 1, url: 'http://x/login' }) }, ...form({ url: 'http://x/login' })]), 'ganti kata sandi harus ditahan');
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

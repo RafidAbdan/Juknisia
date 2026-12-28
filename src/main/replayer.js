@@ -71,7 +71,7 @@ async function shoot(page, file, box, opts) {
 }
 
 // Menjalankan satu langkah. Mengembalikan struktur formulir di sekitar elemen (untuk teks panjang).
-async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, warnings, dangerSkipped, shoot: doShoot }) {
+async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: doShoot }) {
   if (step.type === 'navigate') {
     if (i === 0 || page.url() !== step.url) await page.goto(step.url, { waitUntil: 'domcontentloaded' });
     await settle(page);
@@ -86,7 +86,7 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, warni
   if (step.type === 'click') {
     const bb = await r.loc.boundingBox();
     if (doShoot) await shoot(page, file, bb, shotOpts);
-    if (safeMode && Aturan.ditahan(step)) {
+    if (safeMode && Aturan.ditahan(step, login)) {
       // mode aman: tombol pengubah data dan tombol tak dikenal tidak ditekan sampai disetujui
       dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
       return fctx;
@@ -100,7 +100,7 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, warni
     } else if (step.type === 'select') {
       await r.loc.selectOption({ label: step.value }, { timeout: 6000 }).catch(() => r.loc.selectOption(step.value, { timeout: 6000 }));
     } else if (step.type === 'check') {
-      if (safeMode && Aturan.ditahan(step)) dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
+      if (safeMode && Aturan.ditahan(step, login)) dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
       else await r.loc.setChecked(step.value === '1', { timeout: 6000 });
     }
     if (doShoot) {
@@ -122,6 +122,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   if (!rec) throw new Error('Rekaman tidak ditemukan.');
   const all = db.listSteps(recordingId);
   const steps = all.filter((s) => s.type !== 'section' && !Aturan.dilewati(s));
+  const login = Aturan.tombolLogin(all);
   const extraMasks = maskSelectors(all);
   const shotOpts = { maskPatterns, extraMasks };
   const dangerSkipped = [];
@@ -163,7 +164,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
         // (berguna setelah tombol berbahaya dilewati di mode aman, atau ada jendela yang masih terbuka)
         for (;;) {
           try {
-            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, warnings, dangerSkipped, shoot: !step.hidden });
+            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: !step.hidden });
             break;
           } catch (err) {
             if (attempt++ >= 1 || control.cancelled || !step.url || step.type === 'navigate') throw err;

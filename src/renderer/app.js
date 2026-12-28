@@ -749,7 +749,7 @@ function renderStepPanel(num) {
   el.innerHTML = `
     <h3>${secTitle ? `${LETTERS[info.sec]}. ${esc(secTitle)} · ` : ''}${s.hidden ? 'Disembunyikan' : 'Langkah ' + info.k}${s.type === 'manual' ? ' <span class="pill p-belum">manual</span>' : ''}</h3>
     ${s.status === 'gagal' ? `<div class="err-step">Replay gagal di langkah ini: ${esc(s.error)} ${s.error_shot ? `<button class="btn sm" id="i-errshot" style="margin-left:6px">${view === 'error' ? 'Lihat gambar dokumen' : 'Lihat tampilan saat gagal'}</button>` : ''}</div>` : ''}
-    ${s.blur_check && (s.redactions || []).length ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Cek posisi blur manual</b>Gambar ini baru dari replay. Blur lama sudah dipasang ulang otomatis, tapi pastikan masih menutup data yang benar. <button class="btn sm" id="i-blurok" style="margin-top:8px">Posisi blur sudah benar</button></div>` : ''}
+    ${s.blur_check ? `<div class="hint warn-box" style="margin-bottom:12px"><b>Cek posisi blur manual</b>Gambar ini baru dari replay. Blur lama sudah dipasang ulang otomatis, tapi pastikan masih menutup data yang benar. <button class="btn sm" id="i-blurok" style="margin-top:8px">Posisi blur sudah benar</button></div>` : ''}
     <div class="tools">
       <button class="btn sm" id="i-up">↑ Naik</button><button class="btn sm" id="i-down">↓ Turun</button>
       <button class="btn sm" id="i-blur" ${s.shot_path && !s.hidden ? '' : 'disabled'}>${S.ed.drawing === s.id ? 'Seret di gambar… (batal)' : '+ Blur manual'}</button>

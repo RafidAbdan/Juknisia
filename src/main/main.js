@@ -12,6 +12,7 @@ const { Recorder } = require('./recorder');
 const { replay } = require('./replayer');
 const { writeSteps, improveStep, checkOllama } = require('./writer');
 const { exportDocx } = require('./export-docx');
+const { buildDocModel } = require('./docmodel');
 const { buildHtml, buildPdfHtml } = require('./export-html');
 const { findPages } = require('./pdf-pages');
 const backup = require('./backup');
@@ -452,13 +453,15 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
   const book = db.listBooks().find((b) => b.id === bookId);
   const safe = book.title.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'Manual Book';
   const ext = format === 'pdf' ? 'pdf' : 'docx';
+  // periksa blur dulu, sebelum pengguna memilih lokasi simpan
+  await ensureBlurred(bookId);
+  buildDocModel(db, bookId, scope);
   const pick = await dialog.showSaveDialog(win, {
     title: 'Simpan manual book',
     defaultPath: path.join(app.getPath('documents'), `${safe}.${ext}`),
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
   });
   if (pick.canceled || !pick.filePath) return null;
-  await ensureBlurred(bookId);
   const scopeLabel = scope.type === 'bab' ? `Bab terpilih` : scope.type === 'final' ? 'Bagian final saja' : 'Seluruh buku';
   if (format === 'pdf') {
     let coverPdf = null;

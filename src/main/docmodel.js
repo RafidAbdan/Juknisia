@@ -32,6 +32,7 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
 
   const items = [];
   const figCount = {};
+  const belumDicek = [];
   let stats = { parts: 0, images: 0, drafts: 0 };
 
   for (const n of tree) {
@@ -61,6 +62,8 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
           err.code = 'BLUR_MISSING';
           throw err;
         }
+        // gambar baru dari replay: posisi blurnya harus dicek pengguna dulu
+        if (s.blur_check && (s.shot_path || s.rendered_path)) belumDicek.push(`${n.number} ${n.title}, ${group.title ? group.title.slice(0, 2) + ' ' : ''}langkah ${group.steps.length + 1} (“${s.label || s.text}”)`);
         const img = hasBlur ? s.rendered_path : [s.shot_path].find((p) => p && fs.existsSync(p)) || '';
         let figNo = '';
         if (img) {
@@ -74,6 +77,11 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
       if (group.steps.length || group.title) part.groups.push(group);
     }
     items.push(part);
+  }
+  if (belumDicek.length) {
+    const err = new Error(`Ekspor ditahan karena posisi blur belum dicek di: ${belumDicek.slice(0, 6).join('; ')}${belumDicek.length > 6 ? `; dan ${belumDicek.length - 6} lainnya` : ''}. Buka langkahnya di editor lalu klik “Posisi blur sudah benar”.`);
+    err.code = 'BLUR_CHECK';
+    throw err;
   }
   return { book, items, stats };
 }

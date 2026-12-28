@@ -93,6 +93,21 @@ tes(4, 'cadangan tidak memuat gambar asli dari langkah yang punya blur', async (
   ok(res.stats.images === 2, 'hasil pemulihan harus bisa diekspor');
 });
 
+// ---------------------------------------------------------------- 5
+tes(5, 'ekspor ditahan selama posisi blur belum dicek, hanya dalam cakupan ekspor', async () => {
+  const buku = db.createBook('Cek blur'); const babs = [0, 1].map((i) => db.addNode(buku, null, 1, 'Bab ' + i));
+  const parts = babs.map((b, i) => db.addNode(buku, db.addNode(buku, b, 2, 'S'), 3, 'Bagian ' + i));
+  const red = [{ x: 1, y: 1, w: 10, h: 10 }];
+  rekaman('http://x/', [{ ...L.klik('a', 'Lihat'), shot_path: gambar('p.png', PNG) }], parts[0]);
+  const r = rekaman('http://x/', [{ ...L.klik('a', 'Cari'), shot_path: gambar('q.png', PNG) }, { ...L.klik('b', 'Lihat Gaji'), shot_path: gambar('r.png', PNG), rendered_path: gambar('s.png', PNG), redactions: red, blur_check: 1 }], parts[1]);
+  buildDocModel(db, buku, { type: 'bab', babId: babs[0] });
+  let err; try { buildDocModel(db, buku, { type: 'all' }); } catch (e) { err = e; }
+  ok(err && err.code === 'BLUR_CHECK', 'ekspor tidak ditahan');
+  ok(/2\.1\.1/.test(err.message) && /langkah 2/.test(err.message) && /Lihat Gaji/.test(err.message), 'pesan harus menyebut langkahnya: ' + err.message);
+  db.updateStep(r.ids[1], { blur_check: 0 });
+  buildDocModel(db, buku, { type: 'all' });
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

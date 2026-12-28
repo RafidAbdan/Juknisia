@@ -55,7 +55,7 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
         }
         if (s.hidden) continue;
         // gambar dengan blur manual WAJIB memakai versi yang sudah diblur; kalau belum ada, ekspor ditolak
-        const hasBlur = s.redactions && s.redactions.length;
+        const hasBlur = s.redactions && s.redactions.length && (s.shot_path || s.rendered_path);
         if (hasBlur && !(s.rendered_path && fs.existsSync(s.rendered_path))) {
           const err = new Error(`Blur manual di ${n.number} ${n.title}, langkah "${s.label}", belum terpasang. Buka editor bagian itu lalu coba ekspor lagi.`);
           err.code = 'BLUR_MISSING';

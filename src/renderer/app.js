@@ -946,7 +946,7 @@ function viewExport(v) {
     <section class="card" id="upd-card"></section>
   </div>
   <section class="card" style="margin-top:20px"><div class="card-h">Cadangan buku</div><div class="body">
-    <p class="muted small" style="margin:0 0 12px">Simpan kerangka, langkah, dan semua gambar buku ini ke satu file <b>.juknisia</b>. File ini bisa dipulihkan di laptop lain atau kalau data hilang. Kata sandi tidak ikut tersimpan.</p>
+    <p class="muted small" style="margin:0 0 12px">Simpan kerangka, langkah, dan gambar buku ini ke satu file <b>.juknisia</b>. File ini bisa dipulihkan di laptop lain atau kalau data hilang. Kata sandi tidak ikut tersimpan, tapi isian formulir lain ikut.</p>
     <div class="row"><button class="btn" id="bk-save">Simpan cadangan</button><button class="btn" id="bk-load">Pulihkan dari cadangan</button></div>
   </div></section>
   <section class="card" style="margin-top:20px"><div class="card-h">Riwayat ekspor</div>
@@ -966,7 +966,16 @@ function viewExport(v) {
     render();
   };
   if ($('#x-open')) $('#x-open').onclick = () => call('shell:open', E.result);
-  $('#bk-save').onclick = async () => { const r = await call('backup:save', S.bookId); if (r) toast(`Cadangan tersimpan (${r.steps} langkah, ${r.images} gambar).`); };
+  $('#bk-save').onclick = async () => {
+    const i = await call('backup:info', S.bookId);
+    const lanjut = await modal({
+      title: 'Isi file cadangan',
+      text: `${i.isian ? `${i.isian} isian formulir (misalnya nama atau gaji yang kamu ketik saat merekam) ikut tersimpan apa adanya di file ini. ` : ''}Gambar yang punya blur manual disimpan dalam versi yang sudah diblur, gambar aslinya tidak ikut.${i.tanpaBlur ? ` ${i.tanpaBlur} gambar tidak ikut karena blurnya belum bisa dipasang.` : ''}${i.belumDicek ? ` ${i.belumDicek} gambar belum kamu cek posisi blurnya, jadi bisa saja masih memperlihatkan data.` : ''} Simpan dan bagikan file ini seperti data asli.`,
+      ok: 'Simpan cadangan'
+    });
+    if (!lanjut) return;
+    const r = await call('backup:save', S.bookId); if (r) toast(`Cadangan tersimpan (${r.steps} langkah, ${r.images} gambar).`);
+  };
   $('#bk-load').onclick = async () => {
     const id = await call('backup:load');
     if (!id) return;

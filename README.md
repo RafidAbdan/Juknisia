@@ -68,7 +68,7 @@ Di Windows: `%APPDATA%\Juknisia\data` (data dari versi lama bernama "Langkah" di
 - `screenshots\` · screenshot hasil replay
 - `browser-profile-*\` · profil browser rekaman (supaya login cukup sekali)
 
-Data ini tidak ikut ke repositori. Untuk memindahkan atau mengamankan satu buku, pakai **Ekspor & perbarui → Simpan cadangan** (file `.juknisia`, berisi kerangka, langkah, dan gambar; kata sandi tidak ikut).
+Data ini tidak ikut ke repositori. Untuk memindahkan atau mengamankan satu buku, pakai **Ekspor & perbarui → Simpan cadangan** (file `.juknisia`, berisi kerangka, langkah, dan gambar; kata sandi tidak ikut, tapi isian formulir lain ikut apa adanya; gambar dengan blur manual disimpan dalam versi yang sudah diblur).
 
 Alamat persisnya juga terlihat di tab **Pengaturan**.
 

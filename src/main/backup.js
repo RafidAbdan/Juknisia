@@ -1,11 +1,29 @@
 // Cadangan satu buku ke satu file .juknisia (JSON + gambar base64) dan pemulihannya.
 // Isinya kerangka, rekaman terakhir tiap bagian, langkah, dan gambar. Kata sandi tidak pernah ikut
-// karena memang tidak disimpan di database.
+// karena memang tidak disimpan di database. Langkah yang punya blur manual hanya menyertakan gambar
+// yang sudah diblur; gambar aslinya tidak ikut. Isian formulir (kolom value) ikut apa adanya.
 const fs = require('fs');
 const path = require('path');
 
 const IMG_FIELDS = ['shot_path', 'rendered_path'];
 const SKIP_STEP = ['id', 'recording_id', 'prev_shot_path', 'error_shot', 'deleted'];
+
+const ada = (f) => !!f && fs.existsSync(f);
+const adaBlur = (s) => !!(s.redactions && s.redactions.length);
+
+// yang perlu diketahui pengguna sebelum menyimpan cadangan
+function ringkas(db, bookId) {
+  const out = { isian: 0, tanpaBlur: 0, belumDicek: 0 };
+  for (const n of db.getTree(bookId)) {
+    if (n.level !== 3 || !n.recording) continue;
+    for (const s of db.listSteps(n.recording.id)) {
+      if (s.value && (s.type === 'fill' || s.type === 'select')) out.isian++;
+      if (adaBlur(s) && ada(s.shot_path) && !ada(s.rendered_path)) out.tanpaBlur++;
+      if (s.blur_check) out.belumDicek++;
+    }
+  }
+  return out;
+}
 
 function exportBook(db, bookId) {
   const book = db.listBooks().find((b) => b.id === bookId);
@@ -21,12 +39,14 @@ function exportBook(db, bookId) {
     const steps = db.listSteps(r.id).map((s) => {
       const o = {};
       for (const [k, v] of Object.entries(s)) if (!SKIP_STEP.includes(k) && !IMG_FIELDS.includes(k)) o[k] = v;
-      for (const f of IMG_FIELDS) {
-        if (s[f] && fs.existsSync(s[f])) {
-          const key = 'img' + (++imgNo) + path.extname(s[f]).toLowerCase();
-          images[key] = fs.readFileSync(s[f]).toString('base64');
-          o[f] = key;
-        }
+      // langkah dengan blur: kedua kolom menunjuk gambar yang sudah diblur. Area blur tetap disimpan
+      // supaya gambar baru dari replay setelah pemulihan juga diblur.
+      const src = adaBlur(s) ? s.rendered_path : s.shot_path;
+      if (ada(src)) {
+        const key = 'img' + (++imgNo) + path.extname(src).toLowerCase();
+        images[key] = fs.readFileSync(src).toString('base64');
+        o.shot_path = key;
+        if (adaBlur(s)) o.rendered_path = key;
       }
       return o;
     });
@@ -70,4 +90,4 @@ function importBook(db, data, shotsDir) {
   return bookId;
 }
 
-module.exports = { exportBook, importBook };
+module.exports = { exportBook, importBook, ringkas };

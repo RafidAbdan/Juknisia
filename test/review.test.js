@@ -67,6 +67,32 @@ tes(2, 'rekaman baru tidak menggantikan isi lama sampai replay-nya sukses', asyn
   } finally { await s.close(); }
 });
 
+// ---------------------------------------------------------------- 4
+const backup = require('../src/main/backup');
+const { buildDocModel } = require('../src/main/docmodel');
+const { exportDocx } = require('../src/main/export-docx');
+const PNG = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'assets', 'juknisia-ikon.png'));
+function gambar(nama, isi) { const f = path.join(dir, `${++urut}-${nama}`); fs.writeFileSync(f, isi); return f; }
+const berbeda = (tanda) => Buffer.concat([PNG, Buffer.from(tanda)]);   // PNG tetap valid, isinya bisa dikenali
+tes(4, 'cadangan tidak memuat gambar asli dari langkah yang punya blur', async () => {
+  const buku = db.createBook('Cadangan'); const b1 = db.addNode(buku, null, 1, 'A'); const b2 = db.addNode(buku, b1, 2, 'B'); const node = db.addNode(buku, b2, 3, 'C');
+  const red = [{ x: 1, y: 1, w: 10, h: 10 }];
+  const r = rekaman('http://x/', [
+    { ...L.klik('a', 'Lihat'), shot_path: gambar('asli.png', berbeda('RAHASIA-ASLI')), rendered_path: gambar('blur.png', berbeda('SUDAH-BLUR')), redactions: red },
+    { ...L.klik('b', 'Cari'), shot_path: gambar('asli2.png', berbeda('RAHASIA-DUA')), redactions: red },
+    { ...L.isi('g', 'Gaji', '7500000'), shot_path: gambar('biasa.png', berbeda('BIASA')) }], node);
+  const data = backup.exportBook(db, buku);
+  const semua = Object.values(data.images).map((x) => Buffer.from(x, 'base64').toString('latin1')).join('');
+  ok(!semua.includes('RAHASIA'), 'gambar asli tanpa blur ikut tersimpan');
+  ok(semua.includes('SUDAH-BLUR') && semua.includes('BIASA'), 'gambar yang aman harus ikut');
+  same(backup.ringkas(db, buku), { isian: 1, tanpaBlur: 1, belumDicek: 0 }, 'pemberitahuan sebelum menyimpan');
+  const baru = backup.importBook(db, JSON.parse(JSON.stringify(data)), path.join(dir, 'pulih'));
+  const steps = db.listSteps(db.getTree(baru).find((n) => n.level === 3).recording.id);
+  ok(steps.length === 3 && steps[0].redactions.length === 1 && steps[0].rendered_path !== steps[0].shot_path, 'area blur harus ikut pulih supaya replay berikutnya tetap diblur');
+  const res = await exportDocx({ db, bookId: baru, scope: { type: 'all' }, filePath: path.join(dir, 'pulih.docx'), toc: false });
+  ok(res.stats.images === 2, 'hasil pemulihan harus bisa diekspor');
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

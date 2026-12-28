@@ -406,7 +406,10 @@ handle('step:saveRendered', (id, dataUrl) => {
   if (s.rendered_path && fs.existsSync(s.rendered_path)) fs.unlink(s.rendered_path, () => {});
   return db.updateStep(id, { rendered_path: out });
 });
+// blur dipasang dulu, lalu pengguna diberi tahu isi cadangannya sebelum disimpan
+handle('backup:info', async (bookId) => { await ensureBlurred(bookId); return backup.ringkas(db, bookId); });
 handle('backup:save', async (bookId) => {
+  await ensureBlurred(bookId);
   const data = backup.exportBook(db, bookId);
   const safe = data.book.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'buku';
   const pick = await dialog.showSaveDialog(win, { title: 'Simpan cadangan buku', defaultPath: path.join(app.getPath('documents'), `${safe}.juknisia`), filters: [{ name: 'Cadangan Juknisia', extensions: ['juknisia'] }] });

@@ -54,6 +54,7 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   await page.click('button[type=submit]');
   await page.waitForTimeout(400);
   await rec.stop();
+  db.finishRecording(recId);
 
   const steps = db.listSteps(recId);
   console.log('  langkah terekam:', steps.map((s) => s.type + ':' + (s.label || s.section_title)).join(' | '));

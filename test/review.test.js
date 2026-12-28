@@ -20,6 +20,7 @@ function rekaman(url, steps, node = bagian()) {
   const rec = db.createRecording(node, url);
   const ids = steps.map((s) => db.addStep(rec, { url, ...s }));
   db.updateRecording(rec, { status: 'ready' });
+  if (db.finishRecording) db.finishRecording(rec);
   return { node, rec, ids, langkah: (i) => db.getStep(ids[i]) };
 }
 function putar(r, opts = {}) {
@@ -44,6 +45,26 @@ tes(1, 'aturan tombol hanya ada di satu tempat', async () => {
   const A = require('../src/shared/aturan');
   const plan = A.rencana([{ id: 1, ...L.klik('a', 'Lihat') }, { id: 2, ...L.klik('b', 'Simpan') }, { id: 3, ...L.klik('c', 'Zzz') }, { id: 4, ...L.centang('d', 'Aktif') }]);
   same(plan.map((p) => [p.id, p.jenis, p.tekan]), [[1, 'aman', true], [2, 'data', false], [3, 'asing', false]], 'rencana');
+});
+
+// ---------------------------------------------------------------- 2
+tes(2, 'rekaman baru tidak menggantikan isi lama sampai replay-nya sukses', async () => {
+  const s = await server({ '/': '<button id="a">Lihat</button>' });
+  try {
+    const lama = rekaman(s.url, [L.buka(s.url + '/')]);
+    db.promoteRecording(lama.rec);
+    db.updateNode(lama.node, { is_final: 1 });
+    const baru = db.createRecording(lama.node, s.url);
+    db.addStep(baru, L.buka(s.url + '/')); db.addStep(baru, L.klik('tidakada', 'Lihat Detail'));
+    const cek = (kapan) => { const n = db.findNode(lama.node); ok(n.recording.id === lama.rec && n.status === 'final', `${kapan}: isi lama/statusnya berubah (${n.status})`); ok(n.pending && n.pending.id === baru, `${kapan}: rekaman baru harus tetap tersedia`); };
+    db.finishRecording(baru); cek('setelah rekam');
+    const rp = await putar({ rec: baru }); ok(!rp.ok, 'replay ini harus gagal'); cek('setelah gagal');
+    const b = await putar({ rec: baru }, { control: { cancelled: true } }); ok(b.cancelled, 'harus batal'); cek('setelah batal');
+    db.discardPending(lama.node); ok(!db.findNode(lama.node).pending, 'rekaman baru bisa dibuang'); ok(db.findNode(lama.node).recording.id === lama.rec, 'isi lama tetap ada');
+    const ketiga = db.createRecording(lama.node, s.url); db.addStep(ketiga, L.buka(s.url + '/')); db.finishRecording(ketiga);
+    ok((await putar({ rec: ketiga })).ok, 'replay ketiga'); db.promoteRecording(ketiga);
+    const n = db.findNode(lama.node); ok(n.recording.id === ketiga && !db.getRecording(lama.rec) && n.status === 'draf', 'setelah sukses, isi lama diganti');
+  } finally { await s.close(); }
 });
 
 // ---------------------------------------------------------------- pelaksana

@@ -109,6 +109,8 @@ async function init(dataDir) {
     'deleted INTEGER DEFAULT 0',    // dihapus sementara (bisa diurungkan)
     "error_shot TEXT DEFAULT ''"    // gambar (tersensor) saat replay gagal, tidak dipakai di dokumen
   ]) { try { db.exec('ALTER TABLE steps ADD COLUMN ' + col); } catch (_) {} }
+  // 1 = rekaman ulang yang belum sukses diputar; belum menggantikan isi lama bagian itu
+  try { db.exec('ALTER TABLE recordings ADD COLUMN pending INTEGER DEFAULT 0'); } catch (_) {}
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', [k, v], false);
   }
@@ -237,10 +239,31 @@ function deleteNode(id) {
   run('DELETE FROM nodes WHERE id = ?', [id]);
 }
 
-// rekaman yang ditampilkan di buku: yang terbaru, kecuali yang masih direkam atau dibatalkan,
-// supaya rekam ulang yang belum selesai tidak menggantikan isi lama
+// rekaman yang ditampilkan di buku. Rekaman ulang berstatus pending sampai replay-nya sukses,
+// jadi yang gagal atau dibatalkan tidak pernah menggantikan isi lama.
 function latestRecording(nodeId) {
-  return get("SELECT * FROM recordings WHERE node_id = ? AND status NOT IN ('recording', 'cancelled') ORDER BY id DESC LIMIT 1", [nodeId]);
+  return get("SELECT * FROM recordings WHERE node_id = ? AND pending = 0 AND status NOT IN ('recording', 'cancelled') ORDER BY id DESC LIMIT 1", [nodeId]);
+}
+function pendingRecording(nodeId) {
+  return get("SELECT * FROM recordings WHERE node_id = ? AND pending = 1 AND status NOT IN ('recording', 'cancelled') ORDER BY id DESC LIMIT 1", [nodeId]);
+}
+// perekaman selesai: langsung dipakai kalau bagian ini belum punya isi, selain itu menunggu replay sukses
+function finishRecording(id) {
+  const r = getRecording(id);
+  if (!r) return;
+  run('UPDATE recordings SET status = ?, pending = ? WHERE id = ?', ['ready', latestRecording(r.node_id) ? 1 : 0, id]);
+}
+// replay sukses: rekaman ini menggantikan isi lama
+function promoteRecording(id) {
+  const r = getRecording(id);
+  if (!r) return;
+  run('UPDATE recordings SET pending = 0 WHERE id = ?', [id], false);
+  updateNode(r.node_id, { needs_update: 0, is_final: 0 });
+  dropOlderRecordings(r.node_id, id);
+}
+function discardPending(nodeId) {
+  for (const r of all("SELECT id FROM recordings WHERE node_id = ? AND pending = 1 AND status != 'recording'", [nodeId])) deleteRecordingData(r.id);
+  saveNow();
 }
 // setelah rekaman baru selesai diproses, rekaman lama bagian itu dibuang (beserta filenya)
 function dropOlderRecordings(nodeId, keepId) {
@@ -307,6 +330,7 @@ function getTree(bookId) {
         bab_index: n.level === 1 ? k : null,
         status: nodeStatus(n),
         recording: rec,
+        pending: rec ? pendingRecording(n.id) : null,
         step_count: stepCount
       });
       walk(n.id, number);
@@ -330,7 +354,7 @@ function findNode(id) {
 
 // ---------- recordings & steps ----------
 function createRecording(nodeId, startUrl) {
-  return run('INSERT INTO recordings (node_id, start_url, status) VALUES (?, ?, ?)', [nodeId, startUrl, 'recording']);
+  return run('INSERT INTO recordings (node_id, start_url, status, pending) VALUES (?, ?, ?, 1)', [nodeId, startUrl, 'recording']);
 }
 function updateRecording(id, fields) {
   const r = get('SELECT * FROM recordings WHERE id = ?', [id]);
@@ -449,7 +473,7 @@ function addManualStep(recordingId, afterStepId, text) {
 function searchSteps(bookId, q) {
   const like = '%' + String(q || '').toLowerCase() + '%';
   const rows = all(`SELECT DISTINCT r.node_id AS id FROM steps s JOIN recordings r ON r.id = s.recording_id JOIN nodes n ON n.id = r.node_id
-    WHERE n.book_id = ? AND s.deleted = 0 AND r.status NOT IN ('recording', 'cancelled')
+    WHERE n.book_id = ? AND s.deleted = 0 AND r.pending = 0 AND r.status NOT IN ('recording', 'cancelled')
     AND (LOWER(s.text) LIKE ? OR LOWER(s.label) LIKE ? OR LOWER(s.caption) LIKE ? OR LOWER(s.section_title) LIKE ? OR LOWER(s.page_title) LIKE ? OR LOWER(n.intro) LIKE ?)`,
     [bookId, like, like, like, like, like, like]);
   return rows.map((r) => r.id);
@@ -470,7 +494,7 @@ module.exports = {
   addNode, updateNode, moveNode, deleteNode, getTree, findNode, latestRecording, resetStuck, rewritePaths,
   createRecording, updateRecording, getRecording,
   addStep, updateStep, getStep, listSteps, deleteStep, restoreStep, purgeDeletedSteps, moveStep, moveStepBefore, insertSectionBefore,
-  dropOlderRecordings, deleteRecordingData, addManualStep, searchSteps,
+  dropOlderRecordings, deleteRecordingData, finishRecording, promoteRecording, discardPending, addManualStep, searchSteps,
   logExport, listExports,
   ROMAN
 };

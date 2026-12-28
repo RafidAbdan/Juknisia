@@ -63,6 +63,7 @@ function importBook(db, data, shotsDir) {
       }
       db.addStep(recId, st);
     });
+    db.finishRecording(recId);
     db.updateRecording(recId, { status: r.status, error: r.error || '' });
   }
   db.saveNow();

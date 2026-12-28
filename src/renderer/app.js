@@ -324,6 +324,8 @@ function renderDetail(el) {
       <div class="kv">Oleh <b>${esc(S.settings.user_name)}</b></div>
       ${rec && rec.status === 'failed' && rec.error ? `<div class="err-box"><b>Replay terakhir gagal.</b><br>${esc(rec.error)}</div>` : ''}
     </div>
+    ${n.pending ? `<div class="sec"><div class="hint warn-box"><b>Ada rekaman baru yang belum dipakai</b>${n.pending.error ? 'Replay gagal: ' + esc(n.pending.error) : 'Rekaman ini belum selesai diputar ulang.'} Isi lama tetap dipakai di buku.</div>
+      <div class="stack" style="margin-top:10px"><button class="btn sm blk" id="d-ptry">Coba lagi</button><button class="btn sm blk" id="d-pedit">Buka rekaman baru</button><button class="btn sm blk" id="d-pdrop">Buang rekaman baru</button></div></div>` : ''}
     ${sections.length ? `<div class="sec"><div class="small muted" style="font-weight:600">Bagian</div><div class="chip-list">${sections.map((s, i) => `<div>${LETTERS[i]}. ${esc(s.section_title)}</div>`).join('')}</div></div>` : ''}
     <div class="sec stack">
       ${has ? '<button class="btn pri blk" id="d-edit">Buka editor</button><button class="btn blk" id="d-rec">Rekam ulang bagian ini</button><button class="btn blk" id="d-replay">Perbarui screenshot</button>'
@@ -334,6 +336,14 @@ function renderDetail(el) {
   const ed = $('#d-edit'); if (ed) ed.onclick = () => openEditor(n.id);
   $('#d-rec').onclick = () => startRecording(n.id);
   const rp = $('#d-replay'); if (rp) rp.onclick = () => updateScreens(n.id);
+  if (n.pending) {
+    $('#d-ptry').onclick = () => processRecording(n.pending.id, n.id);
+    $('#d-pedit').onclick = () => openEditor(n.id, true);
+    $('#d-pdrop').onclick = async () => {
+      if (!(await confirmBox('Buang rekaman baru?', 'Rekaman yang belum dipakai ini dihapus. Isi lama tidak berubah.', 'Buang'))) return;
+      await call('rec:discard', n.id); await refreshTree(); render();
+    };
+  }
   const fl = $('#d-flag'); if (fl) fl.onclick = async () => { await call('node:update', n.id, { needs_update: n.needs_update ? 0 : 1 }); await refreshTree(); render(); };
 }
 
@@ -523,10 +533,16 @@ async function finishRecording() {
     const real = S.rec.steps.filter((s) => s.type !== 'section');
     S.rec = null;
     if (!real.length) { toast('Belum ada langkah yang terekam.', true); await call('rec:cancel', recordingId); await refreshTree(); return go('book'); }
-    if (!(await askPlan([{ id: recordingId, nama: byId(nodeId).title }]))) { await refreshTree(); toast('Rekaman tersimpan dan belum diputar ulang.'); return go('book'); }
-    const secrets = await askSecrets(recordingId);
-    await runProcess(`Menyusun modul ${byId(nodeId).title}`, () => call('process:run', recordingId, { secrets }), nodeId, true);
+    await processRecording(recordingId, nodeId);
   } finally { finishing = false; }
+}
+
+// memutar ulang rekaman baru lalu menulis kalimatnya; dipakai setelah merekam dan saat "Coba lagi"
+async function processRecording(recordingId, nodeId) {
+  await refreshTree();
+  if (!(await askPlan([{ id: recordingId, nama: byId(nodeId).title }]))) { toast('Rekaman tersimpan dan belum diputar ulang.'); S.selectedId = nodeId; await loadDetail(); return go('book'); }
+  const secrets = await askSecrets(recordingId);
+  await runProcess(`Menyusun modul ${byId(nodeId).title}`, () => call('process:run', recordingId, { secrets }), nodeId, true);
 }
 
 async function updateScreens(nodeId) {
@@ -547,8 +563,8 @@ async function runProcess(title, fn, nodeId, isNew) {
   const rp = isNew ? res.replay : res;
   if ((isNew && res.cancelled) || (rp && rp.cancelled)) {
     const n = byId(nodeId);
-    toast(isNew ? 'Dibatalkan. Rekaman tetap tersimpan, klik Perbarui screenshot kapan saja untuk melanjutkan.' : 'Pembaruan screenshot dibatalkan. Gambar lama yang belum terganti tetap dipakai.');
-    if (n && n.recording && n.step_count) return openEditor(nodeId);
+    toast(isNew ? (n && n.pending ? 'Dibatalkan. Rekaman baru tetap tersimpan, isi lama tetap dipakai.' : 'Dibatalkan. Rekaman tetap tersimpan, klik Perbarui screenshot kapan saja untuk melanjutkan.') : 'Pembaruan screenshot dibatalkan. Gambar lama yang belum terganti tetap dipakai.');
+    if (n && n.recording && n.step_count && !n.pending) return openEditor(nodeId);
     return go('book');
   }
   if (isNew && res.writer) toast(res.writer.used === 'ollama' ? 'Kalimat ditulis oleh AI lokal (Ollama).' : (res.writer.note || 'Kalimat dibuat dari template.'));
@@ -559,7 +575,7 @@ async function runProcess(title, fn, nodeId, isNew) {
     return openEditor(nodeId);
   }
   go('book');
-  await modal({ title: 'Replay berhenti di tengah jalan', text: `${rp ? rp.error : ''} Buka editor untuk menyembunyikan langkah yang salah, atau rekam ulang bagian ini.`, ok: 'Mengerti', cancel: '' });
+  await modal({ title: 'Replay berhenti di tengah jalan', text: `${rp ? rp.error : ''} Buka editor untuk memperbaiki langkah yang salah, atau rekam ulang bagian ini.${isNew && byId(nodeId).pending ? ' Isi lama bagian ini tetap dipakai.' : ''}`, ok: 'Mengerti', cancel: '' });
 }
 
 function viewProcess(v) {
@@ -583,13 +599,14 @@ function viewProcess(v) {
 // =====================================================================
 // EDITOR REVIEW
 // =====================================================================
-async function openEditor(nodeId) {
+async function openEditor(nodeId, pending = false) {
   const n = byId(nodeId);
   if (!n || !n.recording) return;
-  const steps = await call('steps:list', n.recording.id);
+  const recId = pending && n.pending ? n.pending.id : n.recording.id;
+  const steps = await call('steps:list', recId);
   const first = steps.find((s) => s.type !== 'section');
-  const keep = S.ed && S.ed.nodeId === nodeId && S.ed.selId;
-  S.ed = { nodeId, recId: n.recording.id, steps, selId: keep || (first ? first.id : 'intro'), drawing: null };
+  const keep = S.ed && S.ed.recId === recId && S.ed.selId;
+  S.ed = { nodeId, recId, pending: recId !== n.recording.id, steps, selId: keep || (first ? first.id : 'intro'), drawing: null };
   S.selectedId = nodeId;
   go('editor');
   for (const s of steps) if (s.redactions && s.redactions.length && !s.rendered_path && s.shot_path) await renderRedactions(s);
@@ -637,12 +654,12 @@ function viewEditor(v) {
 
   v.innerHTML = `
   <div class="page-head">
-    <div class="t"><h1>${esc(n.number)} ${esc(n.title)} <span class="pill p-${n.status}">${STATUS_LABEL[n.status]}</span></h1>
+    <div class="t"><h1>${esc(n.number)} ${esc(n.title)} <span class="pill p-${S.ed.pending ? 'update' : n.status}">${S.ed.pending ? 'Rekaman baru, belum dipakai' : STATUS_LABEL[n.status]}</span></h1>
       <p>${anyAi ? 'Ditulis AI lokal' : 'Ditulis dari template'} dari ${realCount} langkah rekaman. Cek teks dan gambar sebelum dimasukkan ke buku.</p></div>
     <button class="btn" id="e-manual">+ Langkah manual</button>
-    <button class="btn" id="e-replay">Perbarui screenshot</button>
+    <button class="btn ${S.ed.pending ? 'pri' : ''}" id="e-replay">${S.ed.pending ? 'Coba putar ulang lagi' : 'Perbarui screenshot'}</button>
     <button class="btn" id="e-ai">Tulis ulang</button>
-    <button class="btn pri" id="e-final">${n.is_final ? 'Batalkan final' : 'Masukkan ke buku'}</button>
+    ${S.ed.pending ? '' : `<button class="btn pri" id="e-final">${n.is_final ? 'Batalkan final' : 'Masukkan ke buku'}</button>`}
   </div>
   <div class="ed">
     <section class="card"><div class="card-h">Langkah <small>${realCount} langkah</small></div><div class="ed-list">${list}</div></section>
@@ -650,7 +667,7 @@ function viewEditor(v) {
     <section class="card ed-prev"><div class="hd">Pratinjau di dokumen</div><div class="sheet">${sheet}</div></section>
   </div>`;
 
-  $('#e-replay').onclick = () => updateScreens(n.id);
+  $('#e-replay').onclick = () => (S.ed.pending ? processRecording(S.ed.recId, n.id) : updateScreens(n.id));
   $('#e-manual').onclick = async () => {
     const after = typeof S.ed.selId === 'number' ? S.ed.selId : null;
     const r = await modal({ title: 'Tambah langkah manual', text: 'Untuk langkah yang tidak bisa direkam (misalnya upload file atau pindah tab). Langkah ini tidak diputar ulang saat replay.', fields: [{ name: 't', label: 'Teks langkah', type: 'textarea', rows: 3, placeholder: 'mis. Unggah dokumen pendukung pada kolom Attachment.' }, { name: 'img', label: 'Pilih gambar sekarang', type: 'checkbox', checked: true }], ok: 'Tambah' });
@@ -667,7 +684,7 @@ function viewEditor(v) {
     toast(w.used === 'ollama' ? 'Ditulis ulang oleh AI lokal.' : (w.note || 'Ditulis ulang dengan template.'));
     await reloadSteps(); render();
   };
-  $('#e-final').onclick = async () => {
+  if ($('#e-final')) $('#e-final').onclick = async () => {
     await call('node:update', n.id, { is_final: n.is_final ? 0 : 1, needs_update: 0 });
     await refreshTree();
     if (!n.is_final) { toast('Bagian ditandai final dan masuk ke buku.'); return go('book'); }

@@ -255,6 +255,7 @@ handle('rec:stop', async () => {
   if (!recorder) return null;
   const id = await recorder.stop();
   recorder = null;
+  if (id) db.finishRecording(id);
   return id;
 });
 handle('rec:cancel', async (recordingId) => {
@@ -264,6 +265,7 @@ handle('rec:cancel', async (recordingId) => {
   db.saveNow();
   return true;
 });
+handle('rec:discard', (nodeId) => db.discardPending(nodeId));
 // kolom rahasia dikelompokkan per nama kolom: kolom bernama sama cukup ditanya sekali
 handle('rec:masked', (recordingId) => {
   const groups = {};
@@ -323,9 +325,8 @@ handle('process:run', async (recordingId, opts = {}) => {
     const node = db.findNode(rec.node_id);
     const rp = await runReplay(recordingId, opts.secrets);
     if (j.cancelled) return { replay: rp, writer: null, nodeId: node.id, cancelled: true };
-    // rekaman baru sudah jadi: sekarang baru isi lama bagian ini diganti
-    db.updateNode(node.id, { needs_update: 0, is_final: 0 });
-    if (rp.ok) db.dropOlderRecordings(node.id, recordingId);
+    // hanya replay yang sukses yang menggantikan isi lama; yang gagal tetap menunggu dan bisa dicoba lagi
+    if (rp.ok) db.promoteRecording(recordingId);
     send('proc:progress', { phase: 'write', label: 'Menulis kalimat langkah…' });
     const w = await writeSteps({ db, settings: db.getSettings(), recordingId, nodeTitle: node.title, keepEdited: true, signal: j.abort.signal, onProgress: (m) => send('proc:progress', { phase: 'write', label: m }) });
     if (!node.intro) db.updateNode(node.id, { intro: w.intro });

@@ -156,7 +156,8 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   const all = db.listSteps(recordingId);
   const steps = all.filter((s) => s.type !== 'section' && !Aturan.dilewati(s));
   const login = Aturan.tombolLogin(all);
-  const grup = Aturan.grupLogin(all).filter((g) => g.yakin);
+  const grupSemua = Aturan.grupLogin(all);
+  const grup = grupSemua.filter((g) => g.yakin);
   const extraMasks = maskSelectors(all);
   const shotOpts = { maskPatterns, extraMasks };
   const dangerSkipped = [];   // tombol yang ditahan mode aman
@@ -165,22 +166,29 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   fs.mkdirSync(dir, { recursive: true });
   db.updateRecording(recordingId, { status: 'processing', error: '', failed_step: null });
 
+  // Rekaman yang berisi login diputar di profil kosong, supaya sesi login perekam tidak membuat halaman
+  // login hilang. Rekaman tanpa login (atau tanpa kata sandi) tetap butuh sesi perekam.
+  const bersih = grup.length > 0 && grup.every((g) => secrets[g.sandi] ?? secrets.default);
+  const profil = bersih ? `${profileDir}-replay-${Date.now()}` : profileDir;
+  const buangProfil = () => { if (bersih) { try { fs.rmSync(profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) {} } };
   let ctx;
   try {
-    ctx = await chromium.launchPersistentContext(profileDir, {
+    ctx = await chromium.launchPersistentContext(profil, {
       headless,
       viewport: { width: 1366, height: 768 },
       deviceScaleFactor: 1,
       ...launchExtra
     });
   } catch (e) {
+    buangProfil();
     db.updateRecording(recordingId, { status: 'failed', error: 'Browser tidak bisa dibuka: ' + e.message });
     throw e;
   }
   control.ctx = ctx;
-  if (control.cancelled) { await ctx.close().catch(() => {}); db.updateRecording(recordingId, { status: prevStatus === 'processing' ? 'ready' : prevStatus, error: '' }); return { ok: false, cancelled: true, error: 'Dibatalkan', warnings: [] }; }
+  if (control.cancelled) { await ctx.close().catch(() => {}); buangProfil(); db.updateRecording(recordingId, { status: prevStatus === 'processing' ? 'ready' : prevStatus, error: '' }); return { ok: false, cancelled: true, error: 'Dibatalkan', warnings: [] }; }
   const page = ctx.pages()[0] || (await ctx.newPage());
   const warnings = [];
+  const sudahMasuk = new Set();
 
   try {
     if (!steps.length || steps[0].type !== 'navigate') {
@@ -190,6 +198,15 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
       if (control.cancelled) break;
+      // sesi perekam masih aktif: halaman login tidak muncul, jadi langkah-langkah login dilewati
+      if (!bersih && !sudahMasuk.has(step.id)) {
+        const g = grupSemua.find((x) => x.ids[0] === step.id);
+        if (g && !(await adaKolomSandi(page, all.find((x) => x.id === g.sandi), 3000))) {
+          g.ids.forEach((id) => sudahMasuk.add(id));
+          warnings.push({ step: i + 1, note: 'Langkah login dilewati karena sesi login masih aktif. Gambarnya belum diperbarui.' });
+        }
+      }
+      if (sudahMasuk.has(step.id)) continue;
       onProgress({ index: i, total: steps.length, label: step.label, type: step.type });
       const file = path.join(dir, `s${step.id}-${Date.now()}.png`);
       let fctx = null;
@@ -255,6 +272,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
     return { ok: true, count: steps.length - bergantung.length, warnings, dangerSkipped, bergantung };
   } finally {
     await ctx.close().catch(() => {});
+    buangProfil();
   }
 }
 

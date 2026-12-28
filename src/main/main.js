@@ -155,6 +155,8 @@ async function startApp() {
   try { const n = db.resetStuck(); if (n) logErr('info', n + ' rekaman dengan status nyangkut dibereskan'); } catch (e) { logErr('resetStuck', e); }
   try { db.purgeDeletedSteps(); } catch (e) { logErr('purgeDeletedSteps', e); }
   fs.mkdirSync(SHOTS(), { recursive: true });
+  // profil replay sementara yang tertinggal kalau aplikasi dimatikan paksa (bisa berisi sesi login)
+  for (const f of fs.readdirSync(DATA())) if (/-replay-\d+$/.test(f)) { try { fs.rmSync(path.join(DATA(), f), { recursive: true, force: true }); } catch (_) {} }
   protocol.handle('lk', async (req) => {
     const u = new URL(req.url);
     const p = decodeURIComponent(u.searchParams.get('p') || '');

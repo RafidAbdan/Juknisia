@@ -12,7 +12,7 @@ const { Recorder } = require('./recorder');
 const { replay } = require('./replayer');
 const { writeSteps, improveStep, checkOllama } = require('./writer');
 const { exportDocx } = require('./export-docx');
-const { buildDocModel } = require('./docmodel');
+const { buildDocModel, imageInfo } = require('./docmodel');
 const { buildHtml, buildPdfHtml } = require('./export-html');
 const { findPages } = require('./pdf-pages');
 const backup = require('./backup');
@@ -436,6 +436,7 @@ handle('step:replaceImage', async (id) => {
   if (!s) throw new Error('Langkah tidak ditemukan.');
   const pick = await dialog.showOpenDialog(win, { title: 'Pilih gambar', properties: ['openFile'], filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg'] }] });
   if (pick.canceled || !pick.filePaths[0]) return null;
+  imageInfo(pick.filePaths[0]);   // tolak file yang bukan PNG/JPG sejak awal
   const dir = path.join(SHOTS(), 'rec' + s.recording_id);
   fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, `manual-${id}-${Date.now()}${path.extname(pick.filePaths[0]).toLowerCase()}`);

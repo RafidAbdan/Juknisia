@@ -86,13 +86,22 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
   return { book, items, stats };
 }
 
-// Ukuran PNG dibaca dari header file (tanpa library tambahan).
-function pngSize(file) {
-  const fd = fs.openSync(file, 'r');
-  const buf = Buffer.alloc(24);
-  fs.readSync(fd, buf, 0, 24, 0);
-  fs.closeSync(fd);
-  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+// Jenis dan ukuran gambar dibaca dari isi file (bukan dari nama), tanpa library tambahan.
+function imageInfo(file) {
+  const b = fs.readFileSync(file);
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { type: 'png', width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      // SOF0-SOF15 menyimpan ukuran gambar, kecuali DHT (c4), JPG (c8), dan DAC (cc)
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { type: 'jpg', width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+      if (m === 0xff || m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { i += m === 0xff ? 1 : 2; continue; }
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  throw new Error('Format gambar tidak dikenali. Pakai file PNG atau JPG.');
 }
 
-module.exports = { buildDocModel, pngSize };
+module.exports = { buildDocModel, imageInfo };

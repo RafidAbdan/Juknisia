@@ -7,7 +7,7 @@ const {
   TableOfContents, Header, Footer, PageNumber, PageBreak,
   HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom
 } = require('docx');
-const { buildDocModel, pngSize } = require('./docmodel');
+const { buildDocModel, imageInfo } = require('./docmodel');
 
 const FONT = 'Times New Roman';
 const MAX_IMG_W = 520; // px, kira-kira lebar area tulis A4
@@ -62,10 +62,10 @@ async function exportDocx({ db, bookId, scope, filePath, userName, watermark = t
             children: [new TextRun({ text: `${s.n})\t${s.text}`, size: 24, font: FONT })]
           }));
           if (s.image) {
-            const { width, height } = pngSize(s.image);
+            const { type, width, height } = imageInfo(s.image);
             const w = Math.min(MAX_IMG_W, width);
             const h = Math.round((height / width) * w);
-            children.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 80, after: 60 }, children: [new ImageRun({ type: 'png', data: fs.readFileSync(s.image), transformation: { width: w, height: h } })] }));
+            children.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 80, after: 60 }, children: [new ImageRun({ type, data: fs.readFileSync(s.image), transformation: { width: w, height: h } })] }));
             children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: `Gambar ${s.figNo} ${s.caption}`.trim(), bold: true, size: 22, font: FONT })] }));
           }
         }

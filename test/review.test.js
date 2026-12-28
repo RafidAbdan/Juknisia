@@ -157,6 +157,34 @@ tes(8, 'klik tersembunyi tetap dijalankan, kecuali ditandai lewati saat replay',
   } finally { await s.close(); }
 });
 
+// ---------------------------------------------------------------- 9
+tes(9, 'gambar JPG masuk Word dengan ukuran yang benar', async () => {
+  const b = await chromium.launch(launchExtra); let jpg;
+  try { const p = await b.newPage({ viewport: { width: 400, height: 200 } }); await p.setContent('<h1>Foto</h1>'); jpg = await p.screenshot({ type: 'jpeg' }); } finally { await b.close(); }
+  const buku = db.createBook('JPG'); const node = db.addNode(buku, db.addNode(buku, db.addNode(buku, null, 1, 'A'), 2, 'B'), 3, 'C');
+  rekaman('http://x/', [{ ...L.klik('a', 'Lihat'), shot_path: gambar('foto.jpg', jpg) }], node);
+  const f = path.join(dir, 'jpg.docx');
+  await exportDocx({ db, bookId: buku, scope: { type: 'all' }, filePath: f, toc: false });
+  const zip = require('fflate').unzipSync(fs.readFileSync(f));
+  const xml = Buffer.from(zip['word/document.xml']).toString('utf8');
+  const m = xml.match(/<wp:extent cx="([^"]*)" cy="([^"]*)"/);
+  ok(m && +m[1] > 0 && Math.abs(+m[1] / +m[2] - 2) < 0.02, `ukuran di dokumen: ${m && m.slice(1)}`);
+  ok(Object.keys(zip).some((n) => /media\/.*\.jpe?g$/.test(n)), 'gambar harus disimpan sebagai JPG');
+});
+
+// ---------------------------------------------------------------- 10
+tes(10, 'gambar pengganti tidak ditimpa replay tanpa persetujuan', async () => {
+  const s = await server({ '/': '<button id="a">Lihat</button>' });
+  try {
+    const milik = gambar('manual-1.png', PNG);
+    const r = rekaman(s.url + '/', [L.buka(s.url + '/'), { ...L.klik('a', 'Lihat'), shot_path: milik, custom_shot: 1 }]);
+    for (let i = 0; i < 2; i++) ok((await putar(r)).ok, 'replay gagal');
+    ok(r.langkah(1).shot_path === milik && fs.existsSync(milik), 'gambar pengganti hilang');
+    db.updateStep(r.ids[1], { custom_shot: 0 });
+    ok((await putar(r)).ok && r.langkah(1).shot_path !== milik && r.langkah(1).prev_shot_path === milik, 'setelah disetujui, gambar diperbarui dan yang lama masih bisa dibandingkan');
+  } finally { await s.close(); }
+});
+
 // ---------------------------------------------------------------- pelaksana
 (async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-review-'));

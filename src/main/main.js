@@ -126,6 +126,7 @@ function createWindow() {
     show: false,
     webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
   });
+  win.on('closed', shutdown);
   win.removeMenu();
   setupWindowsTaskbar(win);
   // Selalu tampil di depan, walau dijalankan dari jendela CMD yang ter-minimize
@@ -167,12 +168,24 @@ async function startApp() {
   logErr('info', 'jendela dibuat, data di ' + DATA() + ', browser ' + browserInfo().label);
 }
 
-app.on('window-all-closed', async () => {
-  if (recorder && recorder.active) await recorder.stop().catch(() => {});
-  closeBlurWindow();
-  db.saveNow();
-  app.quit();
-});
+// Jendela utama ditutup = aplikasi selesai, walau masih ada jendela tersembunyi (blur, PDF, sampul).
+// Kalau pembersihan macet, proses tetap diakhiri supaya aplikasi bisa dibuka lagi.
+let closing = false;
+async function shutdown() {
+  if (closing) return;
+  closing = true;
+  const paksa = setTimeout(() => { try { db.saveNow(); } catch (_) {} app.exit(0); }, 5000);
+  try {
+    if (job) { job.cancelled = true; try { job.abort.abort(); } catch (_) {} if (job.ctx) await job.ctx.close().catch(() => {}); }
+    if (recorder && recorder.active) await recorder.stop().catch(() => {});
+    closeBlurWindow();
+    for (const w of BrowserWindow.getAllWindows()) w.destroy();
+    db.saveNow();
+  } catch (e) { logErr('shutdown', e); }
+  clearTimeout(paksa);
+  app.exit(0);
+}
+app.on('window-all-closed', shutdown);
 
 const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...args) => {
   try { return { ok: true, data: await fn(...args) }; }
@@ -457,14 +470,20 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
       const buf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: part.headerTemplate, footerTemplate: '<div style="width:100%;text-align:center;font-size:9px;font-family:Times New Roman"><span class="pageNumber"></span></div>', margins: { marginType: 'custom', top: 1.18, bottom: 1.18, left: 1.57, right: 1.18 } });
       return { buf, needles: part.needles };
     };
-    let { buf: pdf, needles } = await printOnce(null);
+    let pdf;
     try {
-      if (toc !== false && needles.length) {
-        const { pages } = await findPages(pdf, needles, coverPdf ? 2 : 3);
-        if (Object.keys(pages).length) pdf = (await printOnce(pages)).buf;
-      }
-    } catch (e) { logErr('toc-pages', e); }
-    pw.destroy();
+      const first = await printOnce(null);
+      pdf = first.buf;
+      try {
+        if (toc !== false && first.needles.length) {
+          const { pages } = await findPages(pdf, first.needles, coverPdf ? 2 : 3);
+          if (Object.keys(pages).length) pdf = (await printOnce(pages)).buf;
+        }
+      } catch (e) { logErr('toc-pages', e); }
+    } finally {
+      if (!pw.isDestroyed()) pw.destroy();
+      fs.unlink(tmp, () => {});
+    }
     let out = pdf;
     if (coverPdf) {
       // gabungkan: halaman sampul + isi
@@ -478,7 +497,6 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
       out = Buffer.from(await merged.save());
     }
     fs.writeFileSync(pick.filePath, out);
-    fs.unlink(tmp, () => {});
   } else {
     let coverPng = null;
     try { coverPng = await renderCoverPng({ BrowserWindow, title: book.title, subtitle: book.subtitle }); } catch (e) { logErr('sampul docx', e); }

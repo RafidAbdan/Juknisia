@@ -6,7 +6,7 @@ const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 
 function buildDocModel(db, bookId, scope = { type: 'all' }) {
   const book = db.listBooks().find((b) => b.id === bookId);
-  if (!book) throw new Error('Buku tidak ditemukan.');
+  if (!book) throw new Error('Proyek tidak ditemukan.');
   const tree = db.getTree(bookId);
 
   let allowed = new Set(tree.map((n) => n.id));
@@ -37,7 +37,7 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
 
   for (const n of tree) {
     if (!allowed.has(n.id)) continue;
-    if (n.level === 1) { items.push({ kind: 'bab', label: n.label, title: n.title, babIndex: n.bab_index }); continue; }
+    if (n.level === 1) { items.push({ kind: 'bab', number: n.number, label: n.label, title: n.title, babIndex: n.bab_index }); continue; }
     if (n.level === 2) { items.push({ kind: 'sub', number: n.number, title: n.title }); continue; }
 
     const part = { kind: 'part', number: n.number, title: n.title, intro: n.intro || '', status: n.status, groups: [] };
@@ -66,13 +66,14 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
         if (s.blur_check && (s.shot_path || s.rendered_path)) belumDicek.push(`${n.number} ${n.title}, ${group.title ? group.title.slice(0, 2) + ' ' : ''}langkah ${group.steps.length + 1} (“${s.label || s.text}”)`);
         const img = hasBlur ? s.rendered_path : [s.shot_path].find((p) => p && fs.existsSync(p)) || '';
         let figNo = '';
+        let figUrut = 0;
         if (img) {
           const b = n.bab_index || 0;
           figCount[b] = (figCount[b] || 0) + 1;
           figNo = `${b}.${figCount[b]}`;
-          stats.images++;
+          figUrut = ++stats.images;
         }
-        group.steps.push({ n: group.steps.length + 1, text: s.text || s.label, caption: s.caption || '', image: img, figNo });
+        group.steps.push({ n: group.steps.length + 1, text: s.text || s.label, caption: s.caption || '', image: img, figNo, figUrut });
       }
       if (group.steps.length || group.title) part.groups.push(group);
     }

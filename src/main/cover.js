@@ -21,7 +21,8 @@ function coverHtml({ title, subtitle, zoom = 1 }) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 ${font(500)}${font(800)}
 @page { size: A4; margin: 0; }
-html, body { margin: 0; padding: 0; background: #0A4A38; }
+html, body { margin: 0; padding: 0; background: #0A4A38; overflow: hidden; }
+::-webkit-scrollbar { display: none; }
 .page { width: 794px; height: 1123px; position: relative; overflow: hidden; background: #0A4A38; zoom: ${zoom}; font-family: Figtree, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 h1 { position: absolute; left: 66px; top: 62px; margin: 0; color: #fff; font-weight: 800; font-size: 104px; line-height: 0.9; letter-spacing: -2px; }
 .name { position: absolute; left: 66px; top: 268px; width: 620px; color: #8FE9BF; font-weight: 500; font-size: 30px; line-height: 1.25; }

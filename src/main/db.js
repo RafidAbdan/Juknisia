@@ -87,7 +87,8 @@ const DEFAULT_SETTINGS = {
   last_url: '',
   mask_patterns: '1',
   safe_replay: '1',           // mode aman: tombol Simpan/Hapus/Kirim tidak ditekan saat replay
-  browser: 'chrome'
+  browser: 'chrome',
+  trash_days: '30'            // sampah dihapus permanen setelah sekian hari (10 atau 30)
 };
 
 async function init(dataDir) {
@@ -118,6 +119,15 @@ async function init(dataDir) {
   try { db.exec('ALTER TABLE steps ADD COLUMN prev_redactions TEXT'); } catch (_) {}
   // 1 = rekaman ulang yang belum sukses diputar; belum menggantikan isi lama bagian itu
   try { db.exec('ALTER TABLE recordings ADD COLUMN pending INTEGER DEFAULT 0'); } catch (_) {}
+  // satu buku = satu proyek. Buku lama otomatis menjadi proyek tanpa perlu dipindahkan.
+  for (const col of [
+    "app_url TEXT DEFAULT ''",   // alamat aplikasi yang direkam
+    "format TEXT DEFAULT ''",    // nama file format dokumen di folder formats, kosong = format Juknisia
+    'opened_at TEXT',
+    'deleted_at TEXT'            // terisi = ada di Sampah proyek
+  ]) { try { db.exec('ALTER TABLE books ADD COLUMN ' + col); } catch (_) {} }
+  // terisi = ada di Sampah milik proyeknya. Hanya bab/sub bab yang dihapus yang ditandai, isinya ikut tersembunyi.
+  for (const col of ['deleted_at TEXT', "deleted_no TEXT DEFAULT ''"]) { try { db.exec('ALTER TABLE nodes ADD COLUMN ' + col); } catch (_) {} }
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', [k, v], false);
   }
@@ -176,16 +186,28 @@ function setSettings(obj) {
 
 // ---------- books & nodes ----------
 function listBooks() {
-  return all('SELECT * FROM books ORDER BY id');
+  return all('SELECT * FROM books WHERE deleted_at IS NULL ORDER BY id');
 }
-function createBook(title, subtitle = '') {
-  return run('INSERT INTO books (title, subtitle) VALUES (?, ?)', [title, subtitle]);
+function getBook(id) { return get('SELECT * FROM books WHERE id = ?', [id]); }
+function createBook(title, subtitle = '', appUrl = '') {
+  return run('INSERT INTO books (title, subtitle, app_url) VALUES (?, ?, ?)', [title, subtitle, appUrl]);
 }
 function updateBook(id, fields) {
-  const b = get('SELECT * FROM books WHERE id = ?', [id]);
+  const b = getBook(id);
   if (!b) return null;
-  run('UPDATE books SET title = ?, subtitle = ? WHERE id = ?', [fields.title ?? b.title, fields.subtitle ?? b.subtitle, id]);
-  return get('SELECT * FROM books WHERE id = ?', [id]);
+  const n = { ...b, ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) };
+  run('UPDATE books SET title = ?, subtitle = ?, app_url = ?, format = ? WHERE id = ?', [n.title, n.subtitle || '', n.app_url || '', n.format || '', id]);
+  return getBook(id);
+}
+function openBook(id) { run("UPDATE books SET opened_at = datetime('now','localtime') WHERE id = ?", [id]); }
+// ringkasan tiap proyek untuk dashboard
+function bookSummaries() {
+  return listBooks().map((b) => {
+    const parts = getTree(b.id).filter((n) => n.level === 3);
+    const cek = parts.reduce((k, n) => k + n.cek, 0);
+    const jml = (st) => parts.filter((n) => n.status === st).length;
+    return { ...b, parts: parts.length, final: jml('final'), belum: jml('belum'), update: jml('update') + jml('gagal'), cek };
+  });
 }
 function deleteBook(id) {
   const nodeIds = all('SELECT id FROM nodes WHERE book_id = ?', [id]).map((r) => r.id);
@@ -212,7 +234,7 @@ function updateNode(id, fields) {
 function moveNode(id, dir) {
   const n = get('SELECT * FROM nodes WHERE id = ?', [id]);
   if (!n) return;
-  const sibs = all('SELECT * FROM nodes WHERE book_id = ? AND COALESCE(parent_id,0) = ? ORDER BY sort, id', [n.book_id, n.parent_id || 0]);
+  const sibs = all('SELECT * FROM nodes WHERE book_id = ? AND COALESCE(parent_id,0) = ? AND deleted_at IS NULL ORDER BY sort, id', [n.book_id, n.parent_id || 0]);
   const i = sibs.findIndex((s) => s.id === id);
   const j = i + (dir < 0 ? -1 : 1);
   if (j < 0 || j >= sibs.length) return;
@@ -244,6 +266,70 @@ function deleteNode(id) {
   for (const k of kids) deleteNode(k.id);
   deleteNodeData(id);
   run('DELETE FROM nodes WHERE id = ?', [id]);
+}
+
+// ---------- sampah ----------
+// Dua tempat terpisah: sampah proyek (books.deleted_at) dan sampah bab/sub bab di dalam satu proyek (nodes.deleted_at).
+const SEKARANG = "datetime('now','localtime')";
+const SISA = (hari) => `MAX(0, ${+hari} - CAST(julianday(date('now','localtime')) - julianday(date(deleted_at)) AS INTEGER))`;
+function trashDays() { return +getSettings().trash_days === 10 ? 10 : 30; }
+function trashBook(id) { run(`UPDATE books SET deleted_at = ${SEKARANG} WHERE id = ?`, [id]); saveNow(); }
+function trashNode(id) {
+  const n = findNode(id);
+  if (!n) return;
+  // nomor lamanya dicatat untuk layar Sampah, karena penomoran di buku langsung bergeser
+  run(`UPDATE nodes SET deleted_at = ${SEKARANG}, deleted_no = ? WHERE id = ?`, [n.label, id]);
+  saveNow();
+}
+function restoreBook(id) { run('UPDATE books SET deleted_at = NULL WHERE id = ?', [id]); saveNow(); }
+// induk yang juga ada di sampah ikut dipulihkan, supaya yang dipulihkan punya tempat
+function restoreNode(id) {
+  let n = get('SELECT * FROM nodes WHERE id = ?', [id]);
+  const ikut = [];
+  while (n) {
+    if (n.deleted_at) { run('UPDATE nodes SET deleted_at = NULL WHERE id = ?', [n.id], false); if (n.id !== id) ikut.push(n.title); }
+    n = n.parent_id ? get('SELECT * FROM nodes WHERE id = ?', [n.parent_id]) : null;
+  }
+  saveNow();
+  return ikut;
+}
+function listTrashBooks() {
+  const h = trashDays();
+  return all(`SELECT *, ${SISA(h)} AS sisa FROM books WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`)
+    .map((b) => ({ ...b, parts: get('SELECT COUNT(*) AS c FROM nodes WHERE book_id = ? AND level = 3 AND deleted_at IS NULL', [b.id]).c }));
+}
+function listTrashNodes(bookId) {
+  const h = trashDays();
+  return all(`SELECT *, ${SISA(h)} AS sisa FROM nodes WHERE book_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`, [bookId]).map((n) => {
+    const induk = n.parent_id ? get('SELECT title FROM nodes WHERE id = ?', [n.parent_id]) : null;
+    const rec = n.level === 3 ? latestRecording(n.id) : null;
+    return {
+      ...n, induk: induk ? induk.title : '',
+      isi: n.level === 3 ? (rec ? get("SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0 AND deleted = 0", [rec.id]).c : 0)
+        : get('SELECT COUNT(*) AS c FROM nodes WHERE parent_id = ? AND deleted_at IS NULL', [n.id]).c
+    };
+  });
+}
+// hapus permanen hanya berlaku untuk yang memang sudah ada di sampah
+function purgeBook(id) {
+  const b = getBook(id);
+  if (!b || !b.deleted_at) return null;
+  deleteBook(id); saveNow();
+  return b;
+}
+function purgeNode(id) {
+  const n = get('SELECT * FROM nodes WHERE id = ?', [id]);
+  if (!n || !n.deleted_at) return null;
+  deleteNode(id); saveNow();
+  return n;
+}
+// yang sudah melewati batas hari. Sampah di dalam proyek yang ikut terhapus dibiarkan, supaya proyek pulih utuh.
+function overdueTrash(hari = trashDays()) {
+  const lewat = (kol) => `${kol} IS NOT NULL AND julianday(date('now','localtime')) - julianday(date(${kol})) >= ${+hari}`;
+  return {
+    books: all(`SELECT id FROM books WHERE ${lewat('deleted_at')}`).map((x) => x.id),
+    nodes: all(`SELECT n.id FROM nodes n JOIN books b ON b.id = n.book_id WHERE b.deleted_at IS NULL AND ${lewat('n.deleted_at')}`).map((x) => x.id)
+  };
 }
 
 // rekaman yang ditampilkan di buku. Rekaman ulang berstatus pending sampai replay-nya sukses,
@@ -320,7 +406,7 @@ const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 
 
 // Kerangka lengkap + penomoran otomatis (BAB II, 2.1, 2.1.2)
 function getTree(bookId) {
-  const nodes = all('SELECT * FROM nodes WHERE book_id = ? ORDER BY sort, id', [bookId]);
+  const nodes = all('SELECT * FROM nodes WHERE book_id = ? AND deleted_at IS NULL ORDER BY sort, id', [bookId]);
   const byParent = {};
   for (const n of nodes) (byParent[n.parent_id || 0] ||= []).push(n);
   const out = [];
@@ -338,7 +424,9 @@ function getTree(bookId) {
         status: nodeStatus(n),
         recording: rec,
         pending: rec ? pendingRecording(n.id) : null,
-        step_count: stepCount
+        step_count: stepCount,
+        // gambar yang posisi blurnya belum dicek, menahan ekspor
+        cek: rec ? get('SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND blur_check = 1 AND hidden = 0 AND deleted = 0', [rec.id]).c : 0
       });
       walk(n.id, number);
     });
@@ -505,9 +593,10 @@ function listExports(bookId) {
 }
 
 module.exports = {
-  init, saveNow,
+  init, saveNow, run,
   getSettings, setSettings,
-  listBooks, createBook, updateBook, deleteBook,
+  listBooks, getBook, createBook, updateBook, deleteBook, openBook, bookSummaries,
+  trashDays, trashBook, trashNode, restoreBook, restoreNode, listTrashBooks, listTrashNodes, purgeBook, purgeNode, overdueTrash,
   addNode, updateNode, moveNode, deleteNode, getTree, findNode, latestRecording, resetStuck, rewritePaths,
   createRecording, updateRecording, getRecording,
   addStep, updateStep, getStep, listSteps, deleteStep, restoreStep, swapShot, purgeDeletedSteps, moveStep, moveStepBefore, insertSectionBefore,

@@ -25,7 +25,8 @@ function ringkas(db, bookId) {
   return out;
 }
 
-function exportBook(db, bookId) {
+// F = penyimpan format (formats.js); boleh kosong
+function exportBook(db, bookId, F = null) {
   const book = db.listBooks().find((b) => b.id === bookId);
   if (!book) throw new Error('Buku tidak ditemukan.');
   const nodes = db.getTree(bookId).map((n) => ({ id: n.id, parent_id: n.parent_id, level: n.level, title: n.title, intro: n.intro || '', sort: n.sort, is_final: n.is_final || 0 }));
@@ -52,12 +53,13 @@ function exportBook(db, bookId) {
     });
     recordings.push({ node_id: n.id, start_url: r.start_url, status: r.status === 'failed' ? 'failed' : 'ready', error: r.error || '', steps });
   }
-  return { format: 'juknisia-backup', version: 1, created_at: new Date().toISOString(), book: { title: book.title, subtitle: book.subtitle || '' }, nodes, recordings, images };
+  return { format: 'juknisia-backup', version: 1, created_at: new Date().toISOString(), book: { title: book.title, subtitle: book.subtitle || '', app_url: book.app_url || '' }, gaya_dokumen: F ? F.muat(book) : null, nodes, recordings, images };
 }
 
-function importBook(db, data, shotsDir) {
+function importBook(db, data, shotsDir, F = null) {
   if (!data || data.format !== 'juknisia-backup') throw new Error('File ini bukan cadangan Juknisia.');
-  const bookId = db.createBook(data.book.title + ' (dipulihkan)', data.book.subtitle || '');
+  const bookId = db.createBook(data.book.title + ' (dipulihkan)', data.book.subtitle || '', data.book.app_url || '');
+  if (F && data.gaya_dokumen && data.gaya_dokumen.source === 'word') F.simpan(db, bookId, data.gaya_dokumen);
   const idMap = {};
   // urutkan per level supaya induk dibuat lebih dulu
   const nodes = [...data.nodes].sort((a, b) => a.level - b.level || a.sort - b.sort);

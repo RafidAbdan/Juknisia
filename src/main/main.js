@@ -16,6 +16,8 @@ const { buildDocModel, imageInfo } = require('./docmodel');
 const { buildHtml, buildPdfHtml } = require('./export-html');
 const { findPages } = require('./pdf-pages');
 const backup = require('./backup');
+const formats = require('./formats');
+const { bacaFormat } = require('./format-word');
 const Aturan = require('../shared/aturan');
 const { renderCoverPdf, renderCoverPng } = require('./cover');
 const { renderBlurFile, closeBlurWindow } = require('./blur');
@@ -76,6 +78,7 @@ let migratedFrom = '';
 })();
 
 const DATA = () => path.join(app.getPath('userData'), 'data');
+const FMT = () => formats(DATA());
 const PROFILE = () => path.join(DATA(), 'browser-profile-' + browserInfo().mode);
 const SHOTS = () => path.join(DATA(), 'screenshots');
 
@@ -154,6 +157,7 @@ async function startApp() {
   if (migratedFrom) { try { const n = db.rewritePaths(migratedFrom, DATA()); logErr('info', `data dipindah dari ${migratedFrom}, ${n} path diperbarui`); } catch (e) { logErr('rewritePaths', e); } }
   try { const n = db.resetStuck(); if (n) logErr('info', n + ' rekaman dengan status nyangkut dibereskan'); } catch (e) { logErr('resetStuck', e); }
   try { db.purgeDeletedSteps(); } catch (e) { logErr('purgeDeletedSteps', e); }
+  try { const n = buangSampahLama(); if (n) logErr('info', n + ' isi sampah yang lewat batas hari dihapus permanen'); } catch (e) { logErr('sampah', e); }
   fs.mkdirSync(SHOTS(), { recursive: true });
   // profil replay sementara yang tertinggal kalau aplikasi dimatikan paksa (bisa berisi sesi login)
   for (const f of fs.readdirSync(DATA())) if (/-replay-\d+$/.test(f)) { try { fs.rmSync(path.join(DATA(), f), { recursive: true, force: true }); } catch (_) {} }
@@ -212,17 +216,55 @@ handle('shell:show', (p) => shell.showItemInFolder(p));
 
 // ---------- buku & kerangka ----------
 handle('books:list', () => db.listBooks());
-handle('books:create', (title, subtitle) => {
-  const id = db.createBook(title, subtitle);
+handle('books:dash', () => db.bookSummaries());
+handle('books:open', (id) => db.openBook(id));
+handle('books:create', (title, subtitle, appUrl) => {
+  const id = db.createBook(title, subtitle, appUrl);
   return db.listBooks().find((b) => b.id === id);
 });
-handle('books:update', (id, fields) => db.updateBook(id, fields));
-handle('books:delete', (id) => db.deleteBook(id));
+handle('books:update', (id, { title, subtitle, app_url }) => db.updateBook(id, { title, subtitle, app_url }));
+
+// ---------- sampah: proyek di dashboard, bab/sub bab di dalam proyek ----------
+const hapusProyek = (id) => FMT().hapus(db.purgeBook(id));
+function buangSampahLama() {
+  const t = db.overdueTrash();
+  t.books.forEach(hapusProyek);
+  t.nodes.forEach((id) => db.purgeNode(id));
+  return t.books.length + t.nodes.length;
+}
+handle('books:delete', (id) => db.trashBook(id));
+handle('node:delete', (id) => db.trashNode(id));
+handle('trash:list', (bookId) => (bookId ? db.listTrashNodes(bookId) : db.listTrashBooks()));
+handle('trash:restore', (bookId, id) => (bookId ? db.restoreNode(id) : db.restoreBook(id)));
+handle('trash:purge', (bookId, id) => { if (bookId) db.purgeNode(id); else hapusProyek(id); });
+handle('trash:empty', (bookId) => { if (bookId) db.listTrashNodes(bookId).forEach((n) => db.purgeNode(n.id)); else db.listTrashBooks().forEach((b) => hapusProyek(b.id)); });
+handle('trash:overdue', (hari) => { const t = db.overdueTrash(hari); return t.books.length + t.nodes.length; });
+
+// ---------- format dokumen dari file Word ----------
+const bacaWord = (nama, isi) => {
+  if (!/\.(docx|dotx|docm|dotm)$/i.test(nama)) throw new Error('Pakai file Word .docx. Kalau filenya .doc, buka di Word lalu Save As .docx.');
+  if (isi.length > 50 * 1024 * 1024) throw new Error('File Word ini lebih dari 50 MB. Pakai template yang lebih kecil.');
+  return bacaFormat(isi, path.basename(nama));
+};
+handle('format:read', (nama, isi) => bacaWord(nama, Buffer.from(isi)));
+handle('format:pick', async () => {
+  const pick = await dialog.showOpenDialog(win, { title: 'Pilih template Word', properties: ['openFile'], filters: [{ name: 'Word', extensions: ['docx', 'dotx', 'docm', 'dotm'] }] });
+  if (pick.canceled || !pick.filePaths[0]) return null;
+  return bacaWord(pick.filePaths[0], fs.readFileSync(pick.filePaths[0]));
+});
+handle('format:get', (bookId) => FMT().ringkas(FMT().muat(db.getBook(bookId))));
+// pilihan: null = format Juknisia, { salin: id } = dari proyek lain, { opts } = ubah saklar, selain itu format baru
+handle('format:set', (bookId, f) => {
+  const F = FMT();
+  if (f && f.salin) f = F.muat(db.getBook(f.salin));
+  else if (f && !f.style) { const lama = F.muat(db.getBook(bookId)); if (!lama) return null; f = { ...lama, opts: { ...lama.opts, ...f.opts } }; }
+  F.simpan(db, bookId, f);
+  return F.ringkas(F.muat(db.getBook(bookId)));
+});
 handle('tree:get', (bookId) => db.getTree(bookId));
 handle('node:add', (bookId, parentId, level, title) => db.addNode(bookId, parentId, level, title));
 handle('node:update', (id, fields) => db.updateNode(id, fields));
 handle('node:move', (id, dir) => db.moveNode(id, dir));
-handle('node:delete', (id) => db.deleteNode(id));
 // Impor kerangka dari teks (satu baris satu judul, contoh: "BAB II Menu HR Management", "2.1 Attendance", "2.1.2 Manual Adjustment")
 handle('tree:import', (bookId, text) => {
   let bab = null; let sub = null; let count = 0;
@@ -412,7 +454,7 @@ handle('step:saveRendered', (id, dataUrl) => {
 handle('backup:info', async (bookId) => { await ensureBlurred(bookId); return backup.ringkas(db, bookId); });
 handle('backup:save', async (bookId) => {
   await ensureBlurred(bookId);
-  const data = backup.exportBook(db, bookId);
+  const data = backup.exportBook(db, bookId, FMT());
   const safe = data.book.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'buku';
   const pick = await dialog.showSaveDialog(win, { title: 'Simpan cadangan buku', defaultPath: path.join(app.getPath('documents'), `${safe}.juknisia`), filters: [{ name: 'Cadangan Juknisia', extensions: ['juknisia'] }] });
   if (pick.canceled || !pick.filePath) return null;
@@ -424,7 +466,7 @@ handle('backup:load', async () => {
   if (pick.canceled || !pick.filePaths[0]) return null;
   let data;
   try { data = JSON.parse(fs.readFileSync(pick.filePaths[0], 'utf8')); } catch (_) { throw new Error('File cadangan rusak atau bukan file Juknisia.'); }
-  return backup.importBook(db, data, SHOTS());
+  return backup.importBook(db, data, SHOTS(), FMT());
 });
 handle('step:addManual', (recId, afterId, text) => db.addManualStep(recId, afterId, text));
 handle('search:steps', (bookId, q) => (String(q || '').trim().length < 2 ? [] : db.searchSteps(bookId, q.trim())));
@@ -458,6 +500,8 @@ handle('step:clearRendered', (id) => {
 handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
   const st = db.getSettings();
   const book = db.listBooks().find((b) => b.id === bookId);
+  const fmt = FMT().muat(book);
+  if (book.format && !fmt) throw new Error('Format dari file Word proyek ini tidak terbaca. Pasang lagi filenya di Pengaturan proyek, atau pilih format Juknisia.');
   const safe = book.title.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'Manual Book';
   const ext = format === 'pdf' ? 'pdf' : 'docx';
   // periksa blur dulu, sebelum pengguna memilih lokasi simpan
@@ -477,10 +521,10 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
     const tmp = path.join(os.tmpdir(), `juknisia-${Date.now()}.html`);
     const pw = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
     const printOnce = async (pageNums) => {
-      const part = buildPdfHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf, toc: toc !== false, pageNums });
+      const part = buildPdfHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf, toc: toc !== false, pageNums, format: fmt });
       fs.writeFileSync(tmp, part.html, 'utf8');
       await pw.loadFile(tmp);
-      const buf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: part.headerTemplate, footerTemplate: '<div style="width:100%;text-align:center;font-size:9px;font-family:Times New Roman"><span class="pageNumber"></span></div>', margins: { marginType: 'custom', top: 1.18, bottom: 1.18, left: 1.57, right: 1.18 } });
+      const buf = await pw.webContents.printToPDF({ printBackground: true, displayHeaderFooter: true, headerTemplate: part.headerTemplate, footerTemplate: part.footerTemplate, pageSize: part.cetak.pageSize, margins: { marginType: 'custom', ...part.cetak.margins } });
       return { buf, needles: part.needles };
     };
     let pdf;
@@ -513,7 +557,7 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
   } else {
     let coverPng = null;
     try { coverPng = await renderCoverPng({ BrowserWindow, title: book.title, subtitle: book.subtitle }); } catch (e) { logErr('sampul docx', e); }
-    await exportDocx({ db, bookId, scope, filePath: pick.filePath, userName: st.user_name, watermark, toc, coverPng });
+    await exportDocx({ db, bookId, scope, filePath: pick.filePath, userName: st.user_name, watermark, toc, coverPng, format: fmt });
   }
   db.logExport(bookId, ext, scopeLabel, st.user_name, pick.filePath);
   return { filePath: pick.filePath };

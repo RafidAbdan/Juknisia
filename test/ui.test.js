@@ -27,9 +27,14 @@ const shot = async (page, name) => {
   win.on('pageerror', (e) => errors.push(e.message));
   win.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+  await win.waitForSelector('#h-new');
+  await shot(win, '01-dashboard-kosong');
+  await win.click('#h-new');
   await win.waitForSelector('#wf');
-  await shot(win, '01-welcome');
-
+  if (await win.locator('.side').isVisible()) throw new Error('Proyek baru harus tanpa sidebar');
+  await win.fill('#n-title', 'Manual Book Modul HR');
+  await win.fill('#wf [name=outline]', 'BAB I Menu HR Management\n1.1 Attendance\n1.1.1 Manual Adjustment\n1.1.2 Attendance Data\n1.2 Permission\n1.2.1 Leave Request');
+  await shot(win, '01b-proyek-baru');
   await win.click('#wf button[type=submit]');
   await win.waitForSelector('.tree .tr.l3');
   await shot(win, '02-kerangka');
@@ -64,15 +69,14 @@ const shot = async (page, name) => {
 
   await page.click('#b-stop');
   // sebelum replay pertama: daftar tombol yang akan ditekan
-  await win.waitForSelector('.modal.plan');
+  await win.waitForSelector('.plan-list');
+  const baris = win.locator('.tb', { hasText: 'New Request' });
+  if (!/Tombol baru/.test(await baris.innerText())) throw new Error('daftar tombol tidak lengkap');
+  if (!/Mengirim data/.test(await win.locator('.tb').last().innerText())) throw new Error('tombol Request harus diberi peringatan');
+  await baris.locator('[data-klik]').click();
+  await win.fill('#k-form input[type=password]', 'rahasia123');
   await shot(win, '03c-daftar-tombol');
-  const daftar = await win.locator('.modal.plan label').allInnerTexts();
-  if (!daftar.some((t) => /New Request.*belum dikenal/.test(t))) throw new Error('daftar tombol tidak lengkap: ' + daftar);
-  await win.locator('.modal.plan label', { hasText: 'New Request' }).locator('input').check();
-  await win.click('.modal button[type=submit]');
-  await win.waitForSelector('.modal input[type=password]');
-  await win.fill('.modal input[type=password]', 'rahasia123');
-  await win.click('.modal button[type=submit]');
+  await win.click('#k-go');
   await win.waitForSelector('.proc', { timeout: 10000 }).catch(() => {});
   await shot(win, '04-proses');
   await win.waitForSelector('.ed', { timeout: 120000 });
@@ -116,7 +120,7 @@ const shot = async (page, name) => {
   await win.click('#p-cancel');
   await win.waitForSelector('.ed', { timeout: 30000 });
   await shot(win, '07c-setelah-batal');
-  const st = await win.locator('.page-head .pill').first().innerText();
+  const st = await win.locator('.ed-head .pill').first().innerText();
   console.log('status setelah batal:', st);
   await win.click('[data-nav=book]');
   await win.waitForSelector('.tree');
@@ -142,6 +146,11 @@ const shot = async (page, name) => {
   await win.click('.modal button[type=submit]');
   await win.click('[data-nav=settings]');
   await shot(win, '09-pengaturan');
+  await win.click('[data-nav=book]');
+  await shot(win, '10-buku');
+  await win.click('[data-nav=home]');
+  await win.waitForSelector('.proyek');
+  await shot(win, '11-dashboard');
 
   await browser.close().catch(() => {});
   await app.close();

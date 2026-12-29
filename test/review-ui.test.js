@@ -16,7 +16,9 @@ async function buka() {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-ui-'));
   const app = await electron.launch({ args: [path.join(__dirname, '..'), '--no-sandbox', ...(process.env.CI ? ['--disable-gpu'] : []), `--user-data-dir=${ud}`], env: { ...process.env } });
   const win = await app.firstWindow();
-  await win.waitForSelector('#wf');
+  await win.click('#h-new');
+  await win.fill('#n-title', 'Manual Book Modul HR');
+  await win.fill('#wf [name=outline]', 'BAB I Menu HR Management\n1.1 Attendance\n1.1.1 Manual Adjustment');
   await win.click('#wf button[type=submit]');
   await win.waitForSelector('.tree .tr.l3');
   const proc = app.process();
@@ -34,7 +36,7 @@ async function buka() {
       return { book: node.book_id, node: node.id, rec, ids };
     }, { steps, png: PNG, ke }),
     simpanKe: (file) => app.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }); }, file),
-    segarkan: async () => { await win.reload(); await win.waitForSelector('.tree .tr.l3'); await win.locator('.tree .tr.l3').first().click(); },
+    segarkan: async () => { await win.reload(); await win.click('#h-open'); await win.waitForSelector('.tree .tr.l3'); await win.locator('.tree .tr.l3').first().click(); },
     // menutup jendela utama seperti pengguna; true kalau prosesnya benar-benar berakhir
     tutup: async () => {
       const selesai = new Promise((r) => (proc.exitCode !== null ? r(true) : proc.once('exit', () => r(true))));
@@ -128,6 +130,58 @@ tes(18, 'tombol "Pakai gambar lama" menukar gambar dan memasang ulang blurnya', 
   ok(s.shot_path === awal, 'gambar lama harus dipakai lagi');
   ok(s.redactions.length === 1 && s.rendered_path && fs.existsSync(s.rendered_path) && s.blur_check === 1, 'gambar lama yang punya blur tidak boleh tampil tanpa blur');
   ok(s.prev_shot_path && fs.existsSync(s.prev_shot_path), 'gambar yang ditukar masih tersimpan');
+}));
+
+// ---------------------------------------------------------------- 21: proyek, sampah, format Word
+const foto = (h, n) => (process.env.UI_OUT ? h.win.screenshot({ path: path.join(process.env.UI_OUT, n + '.png') }) : null);
+tes(21, 'dua sampah terpisah: bagian di dalam proyek, proyek di dashboard', denganApp(async (h) => {
+  const { win } = h; const d = await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }]); await h.segarkan();
+  await win.locator('.tr.l3').first().hover(); await win.click('.tr.l3 [data-act=del]');
+  await win.waitForSelector('.tr.l3', { state: 'detached' });
+  await win.click('[data-nav=trash]'); await win.waitForSelector('.sb'); await foto(h, 'p1-sampah-proyek');
+  ok(/1\.1\.1/.test(await win.locator('.sb').innerText()) && /30 hari lagi/.test(await win.locator('.sb').innerText()), 'bagian harus ada di sampah proyek');
+  await win.click('[data-back]'); await win.waitForSelector('.sb', { state: 'detached' });
+  await win.click('[data-nav=book]'); await win.waitForSelector('.tr.l3');
+  await win.click('[data-nav=home]'); await win.click('.proyek [data-del]'); await win.waitForSelector('.proyek', { state: 'detached' });
+  await win.click('[data-nav=trash]'); await win.waitForSelector('.sb'); await foto(h, 'p2-sampah-dashboard');
+  ok(/Manual Book Modul HR/.test(await win.locator('.sb').innerText()), 'proyek harus ada di sampah dashboard');
+  await win.click('[data-hari="10"]'); await win.waitForSelector('[data-hari="10"].on'); ok(/10 hari lagi/.test(await win.locator('.sb').innerText()), 'batas 10 hari dipakai');
+  await win.click('[data-purge]'); await win.click('.modal button[type=submit]'); await win.waitForSelector('.sb', { state: 'detached' });
+  ok(!fs.existsSync(path.join(h.ud, 'data', 'screenshots', 'uji' + d.rec, '0.png')), 'gambar harus ikut terhapus');
+}));
+tes(21, 'sampah yang lewat 30 hari dihapus saat aplikasi dibuka', async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'juknisia-ui-')); const db = require('../src/main/db');
+  await db.init(path.join(ud, 'data')); const a = db.createBook('Lama'); const b = db.createBook('Baru saja'); const c = db.createBook('Aktif');
+  db.trashBook(a); db.trashBook(b); db.run("UPDATE books SET deleted_at = datetime('now','localtime','-31 days') WHERE id = ?", [a]); db.saveNow();
+  const app = await electron.launch({ args: [path.join(__dirname, '..'), '--no-sandbox', ...(process.env.CI ? ['--disable-gpu'] : []), `--user-data-dir=${ud}`], env: { ...process.env } });
+  try { const win = await app.firstWindow(); await win.waitForSelector('.proyek'); const t = await win.evaluate(() => window.langkah.call('trash:list', null)); ok(t.length === 1 && t[0].id === b, 'isi sampah: ' + JSON.stringify(t.map((x) => x.title))); ok((await win.evaluate(() => window.langkah.call('books:list'))).map((x) => x.id).join() === String(c), 'proyek aktif tidak tersentuh'); }
+  finally { app.process().kill('SIGKILL'); }
+});
+tes(21, 'format dari file Word: seret file, ganti lewat pop-up, dipakai saat ekspor', denganApp(async (h) => {
+  const { win } = h; const { templat } = require('./templat-word'); const { bacaZip } = require('../src/main/zip');
+  const isi = await templat(); const f1 = path.join(h.ud, 'Template perusahaan.docx'); fs.writeFileSync(f1, isi); const f2 = path.join(h.ud, 'Template kedua.docx'); fs.writeFileSync(f2, isi);
+  const pilih = (f) => h.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: !f, filePaths: f ? [f] : [] }); }, f);
+  await win.click('[data-nav=home]'); await win.click('#h-new'); await win.fill('#n-title', 'Modul Finance'); await win.fill('#n-url', '192.168.1.5/erp');
+  await win.click('[data-src=word]'); await win.waitForSelector('#f-drop'); await foto(h, 'p3-pilih-file');
+  await win.evaluate((b64) => { const u = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([u], 'Template perusahaan.docx')); document.querySelector('#f-drop').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); }, isi.toString('base64'));
+  await win.waitForSelector('.fwd'); ok(/Template perusahaan/.test(await win.locator('.fwd').innerText()), 'nama file tampil'); ok(await win.inputValue('#n-title') === 'Modul Finance', 'isian tidak hilang'); await foto(h, 'p4-format-dipakai');
+  await win.click('#f-ganti'); ok(await win.locator('#w-ok').isDisabled(), 'tombol pakai belum aktif'); await foto(h, 'p5-popup');
+  await pilih(f2); await win.click('#w-pick'); await win.waitForSelector('#w-ok:not([disabled])'); await win.click('#w-ok');
+  ok(/Template kedua/.test(await win.locator('.fwd').innerText()), 'template diganti');
+  await win.click('[data-fopt=caption]'); await win.click('#wf button[type=submit]'); await win.waitForSelector('.perhatian'); await foto(h, 'p6-proyek-kosong');
+  const b = (await h.call('books:list')).find((x) => x.title === 'Modul Finance'); ok(b.app_url === 'http://192.168.1.5/erp', 'alamat dilengkapi http://: ' + b.app_url);
+  await h.call('tree:import', b.id, 'BAB I Uji\n1.1 Sub\n1.1.1 Bagian'); const out = path.join(h.ud, 'f.docx'); await h.simpanKe(out);
+  await h.call('export:run', { bookId: b.id, format: 'docx', scope: { type: 'all' }, watermark: true, toc: true });
+  const z = bacaZip(fs.readFileSync(out)); ok(Object.keys(z).some((k) => /tpl_header/.test(k)) && /1\. Uji/.test(z['word/document.xml'].toString().replace(/<[^>]+>/g, '')), 'ekspor memakai template');
+  const pdf = path.join(h.ud, 'f.pdf'); await h.simpanKe(pdf); await h.call('export:run', { bookId: b.id, format: 'pdf', scope: { type: 'all' }, watermark: true, toc: true }); ok(fs.statSync(pdf).size > 5000, 'PDF jadi'); if (process.env.UI_OUT) fs.copyFileSync(pdf, path.join(process.env.UI_OUT, 'format.pdf'));
+  await win.click('[data-nav=settings]'); await win.waitForSelector('#pf-card .fwd'); ok(!(await win.locator('[data-fopt=caption].on').count()), 'saklar tersimpan'); await foto(h, 'p7-pengaturan-proyek');
+  await win.click('[data-src=juknisia]'); await win.click('#pf-save'); await win.waitForFunction(() => /Pengaturan proyek disimpan/.test(document.querySelector('#toast').textContent)); ok(await h.call('format:get', b.id) === null, 'kembali ke format Juknisia');
+}));
+tes(21, 'ekspor dikunci sampai posisi blur dicek, dan tombolnya langsung membuka langkah itu', denganApp(async (h) => {
+  const { win } = h; await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }, { type: 'click', label: 'Cari', gambar: 1, redactions: BLUR, blur_check: 1 }]); await h.segarkan(); await foto(h, 'p8-buku');
+  await win.click('[data-nav=export]'); await win.waitForSelector('#x-cek'); ok(await win.locator('#x-go').isDisabled(), 'ekspor harus dikunci'); await foto(h, 'p9-ekspor');
+  await win.click('#x-cek'); await win.waitForSelector('#i-blurok'); await foto(h, 'p10-editor'); await win.click('[data-tab=replay]'); await win.waitForSelector('#i-run'); await win.click('[data-tab=dok]'); await win.waitForSelector('.sheet'); await foto(h, 'p11-dokumen');
+  await win.click('#i-blurok'); await win.waitForSelector('#i-blurok', { state: 'detached' }); await win.click('[data-nav=book]'); await win.waitForSelector('.tree'); await win.click('[data-nav=export]'); await win.waitForSelector('#x-go:not([disabled])');
 }));
 
 // ---------------------------------------------------------------- pelaksana

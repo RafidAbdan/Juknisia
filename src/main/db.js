@@ -97,6 +97,9 @@ async function init(dataDir) {
   dbFile = path.join(dataDir, 'langkah.sqlite');
   SQL = await initSqlJs({ locateFile: (f) => require.resolve('sql.js/dist/' + f) });
   db = fs.existsSync(dbFile) ? new SQL.Database(fs.readFileSync(dbFile)) : new SQL.Database();
+  // sebelum susunan data berubah ke bentuk proyek, simpan salinan database lama sekali
+  const kolomBuku = all('PRAGMA table_info(books)').map((k) => k.name);
+  if (kolomBuku.length && !kolomBuku.includes('deleted_at')) fs.copyFileSync(dbFile, path.join(dataDir, 'langkah-sebelum-proyek.sqlite'));
   db.exec(SCHEMA);
   // migrasi ringan untuk database lama
   try { db.exec("ALTER TABLE steps ADD COLUMN context TEXT DEFAULT ''"); } catch (_) {}

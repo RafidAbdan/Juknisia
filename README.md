@@ -33,7 +33,7 @@ Lalu buka **Pengaturan → Cek koneksi & muat daftar model** dan pilih modelnya 
 
 ## 3. Cara pakai (coba dengan situs demo)
 
-1. Saat pertama dibuka, buat buku, misal "Manual Book Modul HR". Kerangka bisa ditempel dari daftar heading dokumen yang sudah ada:
+1. Di dashboard, klik **Proyek baru** dan isi namanya, misal "Manual Book Modul HR". Satu proyek berisi satu buku panduan. Kerangka bisa ditempel dari daftar heading dokumen yang sudah ada:
    ```
    BAB II Menu HR Management
    2.1 Attendance
@@ -44,12 +44,24 @@ Lalu buka **Pengaturan → Cek koneksi & muat daftar model** dan pilih modelnya 
 3. Klik **Pakai situs demo** → **Mulai rekam**. Browser terbuka.
 4. Login (username & password bebas), lalu klik **+ New Request**, isi formulir, klik **Request**.
    Setiap pindah fitur, klik **+ Bagian baru** di bar kontrol bawah browser supaya jadi poin a, b, c.
-5. Klik **Selesai**. Masukkan password sekali (tidak disimpan) supaya Juknisia bisa memutar ulang rekaman.
+5. Klik **Selesai**. Tentukan tombol mana yang **Foto saja** dan mana yang **Klik otomatis**, lalu masukkan password sekali (tidak disimpan).
 6. Juknisia memutar ulang rekaman di browser bersih, mengambil screenshot dengan kotak merah, menyamarkan email/nomor HP/nominal/NIK, dan menulis kalimatnya.
-7. Di **editor**, rapikan kalimat & caption (tombol **Perpanjang dengan AI** merangkum isian formulir jadi satu paragraf), sembunyikan salah klik (pilih juga “lewati saat replay”), tambah area blur manual, lalu **Masukkan ke buku**.
-8. **Ekspor & perbarui** → pilih Word atau PDF → ekspor. Dokumen otomatis diberi sampul Juknisia.
+7. Di **editor**, rapikan kalimat & caption (tombol **Perpanjang dengan AI lokal** merangkum isian formulir jadi satu paragraf), sembunyikan salah klik (matikan juga “Jalankan langkah ini” di tab Replay), tambah blur, lalu **Tandai final**.
+8. **Ekspor** → pilih Word atau PDF → ekspor. Dokumen otomatis diberi sampul Juknisia.
 
-Kalau tampilan aplikasi asli berubah, cukup klik **Perbarui screenshot**: rekaman diputar ulang, teks yang sudah kamu edit tetap.
+Kalau tampilan aplikasi asli berubah, cukup klik **Perbarui gambar**: rekaman diputar ulang, teks yang sudah kamu edit tetap.
+
+### Format dokumen dari file Word (opsional)
+
+Di Proyek baru atau **Pengaturan → Proyek ini**, pilih **Dari file Word** lalu masukkan template `.docx`. Yang diambil hanya gayanya: font, judul dan penomoran, margin, header/footer/logo, caption gambar, dan sampul (bisa dimatikan satu per satu). Isi dokumennya tidak disimpan.
+
+- Di Word, header dan footer disalin utuh. Di PDF disusun ulang dari teks, logo, dan nomor halamannya, jadi tata letaknya bisa sedikit beda.
+- Sampul template hanya dipakai di Word. Judulnya diganti nama proyek, teks lain ikut apa adanya.
+
+### Sampah
+
+- Proyek yang dihapus masuk ke **Sampah** di dashboard. Bab, sub bab, dan bagian yang dihapus masuk ke **Sampah** di dalam proyeknya.
+- Isinya dihapus permanen setelah 30 hari (bisa diubah jadi 10), dicek setiap Juknisia dibuka. Selama di Sampah gambarnya masih ada di laptop; untuk data sensitif pakai **Hapus permanen**.
 
 ## 4. Pakai di jaringan lokal (minim kebocoran data)
 
@@ -59,9 +71,9 @@ Kalau tampilan aplikasi asli berubah, cukup klik **Perbarui screenshot**: rekama
 
 ### Mode aman saat replay
 
-"Perbarui screenshot" memutar ulang rekaman di aplikasi asli. Supaya tidak membuat data dobel:
+"Perbarui gambar" memutar ulang rekaman di aplikasi asli. Supaya tidak membuat data dobel:
 
-- Sebelum replay pertama, Juknisia menampilkan daftar tombol yang akan ditekan. Tombol yang mengubah data (Simpan, Kirim, Hapus, Proses, dan sejenisnya) dan tombol yang belum dikenal **hanya difoto** sampai kamu mencentangnya.
+- Sebelum replay pertama, Juknisia menampilkan daftar tombol di rekaman. Tombol yang mengubah data (Simpan, Kirim, Hapus, Proses, dan sejenisnya) dan tombol yang belum dikenal **hanya difoto** sampai kamu memilih **Klik otomatis**.
 - Langkah yang butuh hasil tombol itu diberi status "dilewati karena mode aman", lalu replay lanjut.
 - Dialog konfirmasi bawaan browser dijawab "Batal".
 
@@ -70,11 +82,13 @@ Pilihan ini bisa diubah per langkah di editor. Mode aman bisa dimatikan di Penga
 ## 5. Lokasi data
 
 Di Windows: `%APPDATA%\Juknisia\data` (data dari versi lama bernama "Langkah" dipindah otomatis)
-- `langkah.db` · database (buku, kerangka, langkah, riwayat ekspor)
+- `langkah.sqlite` · database (proyek, kerangka, langkah, riwayat ekspor)
+- `langkah-sebelum-proyek.sqlite` · salinan database sebelum pindah ke versi proyek
+- `formats\` · gaya dokumen dari template Word
 - `screenshots\` · screenshot hasil replay
 - `browser-profile-*\` · profil browser rekaman (supaya login cukup sekali)
 
-Data ini tidak ikut ke repositori. Untuk memindahkan atau mengamankan satu buku, pakai **Ekspor & perbarui → Simpan cadangan** (file `.juknisia`, berisi kerangka, langkah, dan gambar; kata sandi tidak ikut, tapi isian formulir lain ikut apa adanya; gambar dengan blur manual disimpan dalam versi yang sudah diblur).
+Data ini tidak ikut ke repositori. Untuk memindahkan atau mengamankan satu buku, pakai **Ekspor → Cadangan buku → Simpan** (file `.juknisia`, berisi kerangka, langkah, dan gambar; kata sandi tidak ikut, tapi isian formulir lain ikut apa adanya; gambar dengan blur manual disimpan dalam versi yang sudah diblur).
 
 Alamat persisnya juga terlihat di tab **Pengaturan**.
 
@@ -87,6 +101,9 @@ src/main/recorder.js      perekam aksi (Playwright)
 src/main/replayer.js      replay bersih + screenshot + masking
 src/main/writer.js        penulis kalimat (Ollama / template)
 src/main/export-docx.js   ekspor Word
+src/main/format-word.js   membaca gaya template Word dan memasangnya saat ekspor
+src/main/formats.js       penyimpanan format tiap proyek
+src/main/zip.js           pembaca/penulis zip kecil untuk .docx
 src/main/export-html.js   HTML untuk ekspor PDF
 src/main/pdf-pages.js     mencari nomor halaman judul untuk daftar isi PDF
 src/main/blur.js          memasang ulang blur manual setelah replay
@@ -100,7 +117,7 @@ test/                     tes otomatis inti & UI
 
 ## 7. Batasan versi ini
 
-- Rekaman hanya mencatat klik, isi kolom, dropdown, dan centang. Drag & drop, upload file, dan iframe belum didukung; untuk langkah seperti itu pakai **+ Langkah manual** lalu **Ganti gambar**.
+- Rekaman hanya mencatat klik, isi kolom, dropdown, dan centang. Drag & drop, upload file, dan iframe belum didukung; untuk langkah seperti itu pakai **Tambah manual** lalu **Ganti gambar**.
 - Hanya satu tab browser per rekaman.
 - Belum ada installer (.exe); aplikasi dijalankan lewat `Juknisia.vbs` atau shortcut di Desktop.
 - Daftar isi di Word perlu di-update sekali (klik kanan → Update Field) setelah file dibuka.

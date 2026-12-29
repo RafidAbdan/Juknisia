@@ -3,6 +3,7 @@
 // Isi dokumennya tidak disimpan.
 const path = require('path');
 const { bacaZip, tulisZip } = require('./zip');
+const Kerangka = require('../shared/kerangka');
 
 const PILIHAN = ['font', 'heading', 'margin', 'hf', 'caption', 'cover'];
 const TIPE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', emf: 'image/x-emf', wmf: 'image/x-wmf', svg: 'image/svg+xml' };
@@ -213,6 +214,44 @@ function bacaFormat(buf, nama = 'Template.docx') {
   };
 }
 
+// Mengambil daftar judul dari dokumen Word untuk dijadikan kerangka. Hanya judulnya, isinya tidak diambil.
+const BUKAN_BAB = /^(daftar (isi|gambar|tabel|pustaka|lampiran)|kata pengantar|table of contents|contents|list of (figures|tables))$/i;
+function bacaJudul(buf) {
+  let z; try { z = bacaZip(buf); } catch (_) { z = {}; }
+  if (!z['word/document.xml']) throw new Error('File ini tidak bisa dibaca sebagai Word (.docx).');
+  const gaya = {}; for (const s of semua(urai(z['word/styles.xml'] ? z['word/styles.xml'].toString('utf8') : ''), 'w:style')) gaya[s.a['w:styleId']] = s;
+  const tingkat = (id) => { for (let k = 0; id && gaya[id] && k < 12; k++) { const m = String(val(gaya[id], 'w:name') || '').match(/^heading ([1-9])$/i); if (m) return +m[1]; id = val(gaya[id], 'w:basedOn'); } return 0; };
+  const isiP = (p) => { let t = ''; (function jalan(e) { for (const c of e.k) { if (c.n === 'mc:Fallback' || c.n === 'w:instrText') continue; if (c.n === 'w:t') t += c.t || ''; else if (c.n === 'w:tab' && e.n === 'w:r') t += '\t'; else if (c.n === 'w:br' || c.n === 'w:cr') t += '\n'; else jalan(c); } })(p); return t.trim(); };
+  const ps = semua(jalur(urai(z['word/document.xml'].toString('utf8')), 'w:document', 'w:body'), 'w:p').map((p) => { const id = val(anak(p, 'w:pPr'), 'w:pStyle'); return { l: tingkat(id), toc: /^toc/i.test(val(gaya[id], 'w:name') || ''), t: isiP(p) }; }).filter((p) => p.t);
+  // nomor yang diketik di depan judul dibuang, karena Juknisia menomori sendiri
+  const judul = []; let babKosong = null;
+  for (const p of ps.filter((x) => x.l)) {
+    const t = p.t.replace(/\s+/g, ' '); if (BUKAN_BAB.test(t)) continue;
+    const m = t.match(/^bab\s*(?:\d+|[ivxlc]+)(?![\p{L}\p{N}])[\s.:)–—-]*(.*)$/iu);
+    const isi = (m ? m[1] : t.replace(/^\d+(\.\d+)*[.)]?\s+/, '')).trim();
+    if (babKosong && !m && p.l === 1) { babKosong.title = isi; babKosong = null; continue; }
+    babKosong = null;
+    const n = { level: m ? 1 : p.l, title: isi }; judul.push(n); if (m && !isi) babKosong = n;
+  }
+  if (judul.length) {
+    // dokumen yang judul teratasnya bukan Heading 1 digeser naik; Heading 4 ke bawah tidak ikut
+    const atas = Math.min(...judul.map((n) => n.level)) - 1;
+    return lengkapi(judul.map((n) => ({ level: n.level - atas, title: n.title || 'Bab baru' })).filter((n) => n.level <= 3));
+  }
+  // tanpa gaya Heading: pakai daftar isi, atau baris yang jelas bernomor
+  const jelas = (x) => x.filter((p) => /^(bab\s*(\d+|[ivxlc]+)(?![\p{L}\p{N}])|\d+\.\d+(\.\d+)*\.?\s)/iu.test(p.t) && p.t.length < 160);
+  const toc = ps.filter((p) => p.toc); const pilih = jelas(toc.length ? toc : ps);
+  const lihat = new Set(); const unik = pilih.map((p) => p.t.replace(/\n/g, ' ')).filter((t) => { const k = t.replace(/[\s.…]*\d*$/, '').toLowerCase(); return !lihat.has(k) && lihat.add(k); });
+  const hasil = Kerangka.baca(unik.join('\n'));
+  if (!hasil.length) throw new Error('Judul bab tidak ditemukan di file ini. Pastikan judulnya memakai gaya Heading di Word, atau ketik saja daftarnya.');
+  return hasil;
+}
+function lengkapi(list) {
+  const out = []; let ada = 0;
+  for (const n of list) { if (n.level > 1 && ada < 1) { out.push({ level: 1, title: 'Bab baru' }); ada = 1; } if (n.level > 2 && ada < 2) out.push({ level: 2, title: 'Sub bab baru' }); out.push(n); ada = n.level; }
+  return out;
+}
+
 // teks terbesar di sampul dianggap judul dokumen, nanti diganti judul buku
 function judulSampul(xml, dariGaya) {
   let pilih = null;
@@ -317,4 +356,4 @@ function tempel(buf, format, { stamp = '', title = '' } = {}) {
   return tulisZip(z);
 }
 
-module.exports = { bacaFormat, gaya, tempel, PILIHAN };
+module.exports = { bacaFormat, bacaJudul, gaya, tempel, PILIHAN };

@@ -17,7 +17,8 @@ const { buildHtml, buildPdfHtml } = require('./export-html');
 const { findPages } = require('./pdf-pages');
 const backup = require('./backup');
 const formats = require('./formats');
-const { bacaFormat } = require('./format-word');
+const { bacaFormat, bacaJudul } = require('./format-word');
+const Kerangka = require('../shared/kerangka');
 const Aturan = require('../shared/aturan');
 const { renderCoverPdf, renderCoverPng } = require('./cover');
 const { renderBlurFile, closeBlurWindow } = require('./blur');
@@ -265,24 +266,25 @@ handle('tree:get', (bookId) => db.getTree(bookId));
 handle('node:add', (bookId, parentId, level, title) => db.addNode(bookId, parentId, level, title));
 handle('node:update', (id, fields) => db.updateNode(id, fields));
 handle('node:move', (id, dir) => db.moveNode(id, dir));
-// Impor kerangka dari teks (satu baris satu judul, contoh: "BAB II Menu HR Management", "2.1 Attendance", "2.1.2 Manual Adjustment")
+// Kerangka dari teks (diketik, ditempel, atau diambil dari file). Aturan bacanya ada di shared/kerangka.js
 handle('tree:import', (bookId, text) => {
-  let bab = null; let sub = null; let count = 0;
-  for (const raw of String(text).split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    let m;
-    if ((m = line.match(/^BAB\s+[IVXLC\d]+\s*[.:-]?\s*(.*)$/i))) { bab = db.addNode(bookId, null, 1, m[1] || line); sub = null; count++; }
-    else if ((m = line.match(/^\d+\.\d+\.\d+\.?\s+(.*)$/))) {
-      if (!bab) bab = db.addNode(bookId, null, 1, 'Bab baru');
-      if (!sub) sub = db.addNode(bookId, bab, 2, 'Sub bab baru');
-      db.addNode(bookId, sub, 3, m[1]); count++;
-    } else if ((m = line.match(/^\d+\.\d+\.?\s+(.*)$/))) {
-      if (!bab) bab = db.addNode(bookId, null, 1, 'Bab baru');
-      sub = db.addNode(bookId, bab, 2, m[1]); count++;
-    }
-  }
-  return count;
+  const induk = {}; const list = Kerangka.baca(text);
+  for (const n of list) induk[n.level] = db.addNode(bookId, n.level === 1 ? null : induk[n.level - 1], n.level, n.title);
+  return list.length;
+});
+const bacaDaftarBab = (nama, isi) => {
+  if (isi.length > 50 * 1024 * 1024) throw new Error('File ini lebih dari 50 MB.');
+  if (/\.(docx|dotx|docm|dotm)$/i.test(nama)) return { nama: path.basename(nama), teks: Kerangka.tulis(bacaJudul(isi)) };
+  if (!/\.(txt|md)$/i.test(nama)) throw new Error('Pakai file Word (.docx) atau teks (.txt). Kalau dokumennya PDF atau .doc, simpan dulu sebagai .docx.');
+  const teks = isi.length > 1 && isi[0] === 0xff && isi[1] === 0xfe ? isi.toString('utf16le') : isi.toString('utf8');
+  if (!Kerangka.baca(teks).length) throw new Error('Tidak ada judul yang terbaca di file ini.');
+  return { nama: path.basename(nama), teks: teks.replace(/^\uFEFF/, '').trimEnd() };
+};
+handle('outline:read', (nama, isi) => bacaDaftarBab(nama, Buffer.from(isi)));
+handle('outline:pick', async () => {
+  const pick = await dialog.showOpenDialog(win, { title: 'Pilih file daftar bab', properties: ['openFile'], filters: [{ name: 'Word atau teks', extensions: ['docx', 'dotx', 'docm', 'dotm', 'txt', 'md'] }] });
+  if (pick.canceled || !pick.filePaths[0]) return null;
+  return bacaDaftarBab(pick.filePaths[0], fs.readFileSync(pick.filePaths[0]));
 });
 
 // ---------- rekam ----------

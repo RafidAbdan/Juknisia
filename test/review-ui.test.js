@@ -177,6 +177,20 @@ tes(21, 'format dari file Word: seret file, ganti lewat pop-up, dipakai saat eks
   await win.click('[data-nav=settings]'); await win.waitForSelector('#pf-card .fwd'); ok(!(await win.locator('[data-fopt=caption].on').count()), 'saklar tersimpan'); await foto(h, 'p7-pengaturan-proyek');
   await win.click('[data-src=juknisia]'); await win.click('#pf-save'); await win.waitForFunction(() => /Pengaturan proyek disimpan/.test(document.querySelector('#toast').textContent)); ok(await h.call('format:get', b.id) === null, 'kembali ke format Juknisia');
 }));
+tes(22, 'daftar bab: diketik santai, atau diambil dari file lalu masih bisa diubah', denganApp(async (h) => {
+  const { win } = h; await win.click('[data-nav=home]'); await win.click('#h-new'); await win.fill('#n-title', 'Uji daftar');
+  await win.fill('#db-teks', 'bab1 pendahuluan\nlatar belakang'); ok(/BAB I\s*pendahuluan\s*1\.1\s*latar belakang/.test(await win.locator('.hasil ul').innerText()), 'pratinjau langsung tampil'); await foto(h, 'q1-ketik');
+  await win.click('[data-cara=file]'); await win.waitForSelector('#db-drop'); await foto(h, 'q2-import');
+  const f = path.join(h.ud, 'Daftar.docx'); fs.writeFileSync(f, await require('./templat-word').templat());
+  await h.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, f);
+  await win.click('#db-pick'); await win.waitForSelector('#db-teks'); ok(await win.inputValue('#db-teks') === 'BAB I Pendahuluan', 'isi: ' + await win.inputValue('#db-teks')); ok(await win.inputValue('#n-title') === 'Uji daftar', 'nama proyek tidak hilang');
+  await win.click('#toast-act'); ok(/latar belakang/.test(await win.inputValue('#db-teks')), 'ketikan lama bisa dikembalikan');
+  await win.click('[data-cara=file]');
+  await win.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(['Menu HR\n  Attendance\n    Data'], 'bab.txt')); document.querySelector('#db-drop').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); });
+  await win.waitForSelector('#db-teks'); await win.locator('#db-teks').press('Control+End'); await win.keyboard.type('\n    Sick Leave'); await foto(h, 'q3-dari-file');
+  await win.click('#wf button[type=submit]'); await win.waitForSelector('.tr.l3'); ok((await win.locator('.tr.l3 .t').allInnerTexts()).join() === '1.1.1 Data,1.1.2 Sick Leave', 'kerangka jadi: ' + await win.locator('.tr.l3 .t').allInnerTexts());
+  await win.click('#b-import'); await win.fill('#db-teks', 'Bab 2 Payroll'); ok(/BAB II/.test(await win.locator('.hasil').innerText()), 'nomor melanjutkan bab yang ada'); await foto(h, 'q4-impor'); await win.click('#ik-ok'); await win.waitForFunction(() => /BAB II Payroll/.test(document.querySelector('#tree').innerText));
+}));
 tes(21, 'ekspor dikunci sampai posisi blur dicek, dan tombolnya langsung membuka langkah itu', denganApp(async (h) => {
   const { win } = h; await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }, { type: 'click', label: 'Cari', gambar: 1, redactions: BLUR, blur_check: 1 }]); await h.segarkan(); await foto(h, 'p8-buku');
   await win.click('[data-nav=export]'); await win.waitForSelector('#x-cek'); ok(await win.locator('#x-go').isDisabled(), 'ekspor harus dikunci'); await foto(h, 'p9-ekspor');

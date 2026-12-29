@@ -213,7 +213,7 @@ function viewHome(v) {
       <img src="assets/juknisia-simbol-gelap.svg" alt=""></section>
     ${L.length ? `<div class="row between"><h2 class="sub">Semua proyek</h2><input class="input" id="h-q" style="width:240px" placeholder="Cari proyek" aria-label="Cari proyek" value="${esc(S.qp || '')}"></div><div class="grid-p" id="h-grid">${kartu()}</div>` : ''}`;
   const pasang = () => {
-    $$('[data-new]', v).forEach((b) => (b.onclick = () => { S.nw = { title: '', url: '', outline: '', k: 'tempel', src: 'juknisia', word: null }; go('new'); }));
+    $$('[data-new]', v).forEach((b) => (b.onclick = () => { S.nw = { title: '', url: '', outline: '', k: 'tempel', cara: 'ketik', src: 'juknisia', word: null }; go('new'); }));
     $$('[data-open]', v).forEach((c) => { c.onclick = (e) => { if (!e.target.closest('[data-del]')) openProject(+c.dataset.open); }; c.onkeydown = (e) => { if (e.key === 'Enter' && e.target === c) openProject(+c.dataset.open); }; });
     $$('[data-del]', v).forEach((b) => (b.onclick = async () => {
       const id = +b.dataset.del; await call('books:delete', id); await loadBooks(); await buka('home');
@@ -303,20 +303,48 @@ function contohHalaman(st) {
   return `<div class="hal">${kepala}<div style="${css(h(0), 0.95)}">${esc(no(0, 'BAB I'))} Menu HR Management</div>${g(100)}${g(86)}<div style="${css(h(1), 0.95)}">${esc(no(1, '1.1'))} Attendance</div>${g(100)}${g(64)}<div class="gb"></div><div style="${css(cp, 0.95)}">${esc(cp.label)} ${cp.perBab ? '1.1' : '1'}${cp.sep} Tampilan menu</div>${g(100)}${g(92)}${g(48)}</div><div class="ket">${w ? `Contoh dengan ${esc(w.name)}` : 'Contoh format bawaan'}</div>`;
 }
 
+// Pengisi daftar bab: diketik/ditempel, atau diambil dari file lalu masih bisa diubah.
+// D = { outline, cara: 'ketik' | 'file', dari: nama file }. Dipakai di Proyek baru dan Impor kerangka.
+function daftarBabHtml(D) {
+  return `<div class="db"><div class="dua-p" role="tablist" aria-label="Cara mengisi daftar bab">${[['ketik', 'Ketik atau tempel'], ['file', 'Import file']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${D.cara === k}" class="${D.cara === k ? 'on foto' : ''}" data-cara="${k}">${l}</button>`).join('')}</div>
+    ${D.cara === 'file' ? `<div class="drop" id="db-drop"><div class="row">${ik('ekspor', 26)}<b>Seret file ke sini</b><span class="muted">atau</span><button type="button" class="btn pri" id="db-pick">Pilih file</button></div><p>Word (.docx) atau teks (.txt). Yang diambil hanya judul babnya, dan masih bisa kamu ubah sebelum dipakai.</p></div>`
+    : `${D.dari ? `<p class="small muted">Diambil dari <b>${esc(D.dari)}</b>. Cek dulu, lalu ubah kalau ada yang kurang pas.</p>` : ''}<textarea class="input" name="outline" id="db-teks" rows="${D.dari ? 7 : 4}" aria-label="Daftar bab" placeholder="Bab 1 Menu HR Management&#10;1.1 Attendance&#10;1.1.1 Manual Adjustment">${esc(D.outline)}</textarea><div id="db-hasil" aria-live="polite">${hasilBab(D.outline)}</div>`}</div>`;
+}
+function hasilBab(teks) {
+  if (!teks.trim()) return '<p class="small muted">Satu baris satu judul. Nomornya boleh ditulis, boleh juga tidak.</p>';
+  const L = Kerangka.nomori(Kerangka.baca(teks), S.inProject ? S.tree.filter((n) => n.level === 1).length : 0);
+  if (!L.length) return '<p class="small muted">Belum ada judul yang terbaca.</p>';
+  const j = (l) => L.filter((n) => n.level === l).length;
+  return `<div class="hasil"><div class="small"><b>Hasilnya:</b> ${j(1)} bab, ${j(2)} sub bab, ${j(3)} bagian</div><ul>${L.map((n) => `<li class="t${n.level}"><b>${n.nomor}</b> ${esc(n.title)}</li>`).join('')}</ul></div>${j(3) ? '' : '<p class="small muted">Yang direkam nanti adalah bagian (nomor tiga angka, misalnya 1.1.1). Bisa ditulis di sini atau ditambah belakangan.</p>'}`;
+}
+function bindDaftarBab(root, D, ulang) {
+  $$('[data-cara]', root).forEach((b) => (b.onclick = () => { D.cara = b.dataset.cara; ulang(); }));
+  if ($('#db-teks')) $('#db-teks').oninput = (e) => { D.outline = e.target.value; $('#db-hasil').innerHTML = hasilBab(D.outline); };
+  const pakai = async (r) => {
+    if (!r) return;
+    const lama = { outline: D.outline, dari: D.dari };
+    Object.assign(D, { outline: r.teks, dari: r.nama, cara: 'ketik' }); ulang();
+    if (lama.outline.trim()) toastAction('Daftar sebelumnya diganti isi file.', 'Urungkan', () => { Object.assign(D, lama); if ($('#db-teks')) ulang(); });
+  };
+  if ($('#db-pick')) $('#db-pick').onclick = async () => pakai(await call('outline:pick').catch(() => null));
+  if ($('#db-drop')) bindDrop($('#db-drop'), async (f) => pakai(await call('outline:read', f.name, new Uint8Array(await f.arrayBuffer())).catch(() => null)));
+}
+
 function viewNew(v) {
   const N = S.nw;
   v.innerHTML = `<div class="baru-p"><div class="atas"><button class="kotak" id="n-back" aria-label="Kembali ke semua proyek">${ik('kembali')}</button><h1>Proyek baru</h1></div>
     <form id="wf" class="dua"><section class="card pad">
       <div><label class="f" for="n-title">Nama proyek</label><input class="input" id="n-title" name="title" value="${esc(N.title)}" placeholder="Manual Book Modul Finance"></div>
       <div><label class="f" for="n-url">Alamat aplikasi yang direkam</label><input class="input" id="n-url" name="url" value="${esc(N.url)}" placeholder="http://alamat-aplikasi"></div>
-      <div><div class="f">Kerangka buku</div>${pilihan('k', [['kosong', 'Kosong', 'Susun bab sendiri'], ['tempel', 'Tempel daftar bab', 'Dari dokumen lama'], ['cadangan', 'Dari cadangan', 'File .juknisia']], N.k)}
-        ${N.k === 'tempel' ? `<textarea class="input" name="outline" rows="3" aria-label="Daftar bab" style="margin-top:10px" placeholder="BAB I Menu HR Management&#10;1.1 Attendance&#10;1.1.1 Manual Adjustment">${esc(N.outline)}</textarea>` : ''}
+      <div><div class="f">Kerangka buku</div>${pilihan('k', [['kosong', 'Kosong', 'Susun bab sendiri'], ['tempel', 'Isi daftar bab', 'Ketik atau import file'], ['cadangan', 'Dari cadangan', 'File .juknisia']], N.k)}
+        ${N.k === 'tempel' ? daftarBabHtml(N) : ''}
         ${N.k === 'cadangan' ? '<p class="small muted" style="margin-top:8px">File cadangan dipilih setelah kamu klik Buat proyek. Nama, alamat, dan format yang kamu isi di sini menggantikan yang ada di cadangan.</p>' : ''}</div>
       <div class="garis"><div class="row" style="margin-bottom:4px"><div class="f" style="margin:0">Format dokumen</div><span class="pill p-belum">Opsional</span></div><p class="small muted" style="margin-bottom:10px">Boleh dilewati, bisa diganti kapan saja di Pengaturan proyek.</p>${formatHtml(N)}</div>
       <div class="acts"><button type="button" class="btn" id="n-batal">Batal</button><button class="btn pri" type="submit">Buat proyek</button></div></section>
       <aside class="contoh" aria-label="Contoh format">${contohHalaman(N)}</aside></form></div>`;
   const f = $('#wf');
-  f.oninput = (e) => { if (['title', 'url', 'outline'].includes(e.target.name)) N[e.target.name] = e.target.value; };
+  f.oninput = (e) => { if (['title', 'url'].includes(e.target.name)) N[e.target.name] = e.target.value; };
+  bindDaftarBab(v, N, render);
   $('#n-back').onclick = $('#n-batal').onclick = () => buka('home');
   $$('[data-k]', v).forEach((b) => (b.onclick = () => { N.k = b.dataset.k; render(); }));
   bindFormat(v, N, render);
@@ -331,7 +359,7 @@ function viewNew(v) {
       if (nama || url) await call('books:update', id, { title: nama || undefined, app_url: url || undefined });
     } else {
       id = (await call('books:create', nama, '', url)).id;
-      if (N.k === 'tempel' && N.outline.trim() && !(await call('tree:import', id, N.outline))) toast('Daftar babnya belum terbaca. Pakai format “BAB I Judul”, “1.1 Judul”, “1.1.1 Judul”.', true);
+      if (N.k === 'tempel' && N.outline.trim() && !(await call('tree:import', id, N.outline))) toast('Daftar babnya belum terbaca. Tambah babnya lewat Impor kerangka.', true);
     }
     if (N.src === 'word' && N.word) await call('format:set', id, N.word);
     if (N.src === 'salin' && N.salin) await call('format:set', id, { salin: N.salin });
@@ -595,13 +623,22 @@ function renderDetail(el) {
 }
 
 async function importFlow() {
-  const r = await modal({
-    title: 'Impor kerangka', text: 'Tempel daftar heading, satu baris satu judul. Format yang dikenali: “BAB II Judul”, “2.1 Judul”, “2.1.2 Judul”. Kerangka ditambahkan di bawah yang sudah ada.',
-    fields: [{ name: 'text', label: 'Daftar heading', type: 'textarea', rows: 10, placeholder: 'BAB II Menu HR Management\n2.1 Attendance\n2.1.1 Attendance Data\n2.1.2 Manual Adjustment' }], ok: 'Impor'
+  const D = { outline: '', cara: 'ketik' }; const root = $('#modal-root');
+  const lanjut = await new Promise((selesai) => {
+    const gambar = () => {
+      root.innerHTML = `<div class="bg"><div class="modal lebar" role="dialog" aria-modal="true" aria-label="Impor kerangka"><h3>Impor kerangka</h3><p class="muted">Ditambahkan di bawah bab yang sudah ada.</p>${daftarBabHtml(D)}
+        <div class="acts"><button class="btn" id="ik-batal">Batal</button><button class="btn pri" id="ik-ok">Tambahkan</button></div></div></div>`;
+      bindDaftarBab(root, D, gambar);
+      $('#ik-batal').onclick = () => selesai(false);
+      $('#ik-ok').onclick = () => (Kerangka.baca(D.outline).length ? selesai(true) : toast('Isi daftar babnya dulu, atau pilih file.', true));
+      if ($('#db-teks')) $('#db-teks').focus();
+    };
+    gambar();
   });
-  if (!r || !r.text.trim()) return;
-  const n = await call('tree:import', S.bookId, r.text);
-  toast(`${n} heading ditambahkan ke kerangka`);
+  root.innerHTML = '';
+  if (!lanjut) return;
+  const n = await call('tree:import', S.bookId, D.outline);
+  toast(`${n} judul ditambahkan ke kerangka.`);
   await refreshTree(); render();
 }
 

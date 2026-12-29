@@ -33,7 +33,7 @@ Lalu buka **Pengaturan → Cek koneksi & muat daftar model** dan pilih modelnya 
 
 ## 3. Cara pakai (coba dengan situs demo)
 
-1. Di dashboard, klik **Proyek baru** dan isi namanya, misal "Manual Book Modul HR". Satu proyek berisi satu buku panduan. Kerangka bisa ditempel dari daftar heading dokumen yang sudah ada:
+1. Di dashboard, klik **Proyek baru** dan isi namanya, misal "Manual Book Modul HR". Satu proyek berisi satu buku panduan. Daftar babnya bisa diketik, ditempel, atau diambil dari file Word/teks lewat **Import file** (hanya judulnya yang diambil). Nomor boleh ditulis atau tidak, dan hasilnya langsung terlihat di bawah kotak isian:
    ```
    BAB II Menu HR Management
    2.1 Attendance
@@ -103,6 +103,7 @@ src/main/writer.js        penulis kalimat (Ollama / template)
 src/main/export-docx.js   ekspor Word
 src/main/format-word.js   membaca gaya template Word dan memasangnya saat ekspor
 src/main/formats.js       penyimpanan format tiap proyek
+src/shared/kerangka.js    membaca daftar bab (dipakai tampilan dan proses utama)
 src/main/zip.js           pembaca/penulis zip kecil untuk .docx
 src/main/export-html.js   HTML untuk ekspor PDF
 src/main/pdf-pages.js     mencari nomor halaman judul untuk daftar isi PDF

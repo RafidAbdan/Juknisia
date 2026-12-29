@@ -7,7 +7,8 @@ const db = require('../src/main/db');
 const backup = require('../src/main/backup');
 const formats = require('../src/main/formats');
 const { bacaZip, tulisZip } = require('../src/main/zip');
-const { bacaFormat, gaya } = require('../src/main/format-word');
+const Kerangka = require('../src/shared/kerangka');
+const { bacaFormat, bacaJudul, gaya } = require('../src/main/format-word');
 const { exportDocx } = require('../src/main/export-docx');
 const { buildPdfHtml } = require('../src/main/export-html');
 const { templat, PNG } = require('./templat-word');
@@ -62,6 +63,23 @@ const same = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}${JSO
   mundur('books', a, 12); same([db.overdueTrash().books, db.overdueTrash(10).books], [[], [a]], 'batas 10 hari ikut dihormati');
   db.restoreBook(a); same([urut(), db.listTrashNodes(a).length], [['1.1.1 Manual Adjustment', '1.2.1 Leave'], 1], 'proyek pulih utuh termasuk sampahnya');
   same(db.overdueTrash().nodes, [bab2], 'bab yang lewat batas masuk daftar bersih-bersih');
+
+  // ---------- daftar bab ----------
+  const K = (t) => Kerangka.nomori(Kerangka.baca(t)).map((n) => `${n.nomor} ${n.title}`);
+  same(K('bab1 pendahuluan\nlatar belakang'), ['BAB I pendahuluan', '1.1 latar belakang'], 'ketikan santai "bab1" dan baris tanpa nomor terbaca');
+  same(K('BAB II Menu HR\n2.1 Attendance\n2.1.1 Data\nTanpa nomor\n2.2 Izin'), ['BAB I Menu HR', '1.1 Attendance', '1.1.1 Data', '1.1.2 Tanpa nomor', '1.2 Izin'], 'format bernomor tetap sama');
+  same(K('BAB I\nPENDAHULUAN\nA. Latar Belakang\nBAB II — MENU LOGIN ........ 12\n2.1 Masuk\t13'), ['BAB I PENDAHULUAN', '1.1 Latar Belakang', 'BAB II MENU LOGIN', '2.1 Masuk'], 'judul di baris kedua, tanda hubung, dan nomor halaman');
+  same(K('Menu HR\n  Attendance\n    Data\n    Sick Leave\n  Izin\nPayroll\n  Slip'), ['BAB I Menu HR', '1.1 Attendance', '1.1.1 Data', '1.1.2 Sick Leave', '1.2 Izin', 'BAB II Payroll', '2.1 Slip'], 'daftar menjorok tanpa nomor');
+  same(K('1. Menu HR\n1.1 Attendance\n2. Payroll'), ['BAB I Menu HR', '1.1 Attendance', 'BAB II Payroll'], 'tanpa kata BAB');
+  same(K('Babi panggang'), ['BAB I Babi panggang'], 'kata yang kebetulan diawali "bab" bukan nomor bab');
+  same(K('1.1.1 Data'), ['BAB I Bab baru', '1.1 Sub bab baru', '1.1.1 Data'], 'induk yang tidak ditulis dilengkapi');
+  same(K(Kerangka.tulis(Kerangka.baca('Bab 1 A\n1.1 B\n1.1.1 C'))), ['BAB I A', '1.1 B', '1.1.1 C'], 'daftar dari file bisa dibaca ulang');
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const word = (ps) => tulisZip({ 'word/styles.xml': Buffer.from(`<w:styles ${W}>${[1, 2, 3, 4].map((n) => `<w:style w:type="paragraph" w:styleId="J${n}"><w:name w:val="heading ${n}"/></w:style>`).join('')}<w:style w:type="paragraph" w:styleId="T1"><w:name w:val="toc 1"/></w:style></w:styles>`), 'word/document.xml': Buffer.from(`<w:document ${W}><w:body>${ps.map(([g, t]) => `<w:p><w:pPr>${g ? `<w:pStyle w:val="${g}"/>` : ''}</w:pPr><w:r><w:t>${t.replace('|', '</w:t><w:br/><w:t>')}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`) });
+  const J = (ps) => Kerangka.nomori(bacaJudul(word(ps))).map((n) => `${n.nomor} ${n.title}`);
+  same(J([['J1', 'DAFTAR ISI'], ['T1', 'BAB I LAMA 1'], ['J1', 'BAB I|MENU HR &amp; GA'], ['', 'Paragraf rahasia'], ['J2', '1.1 Attendance'], ['J3', '1.1.1 Data'], ['J4', 'Terlalu dalam'], ['J1', 'BAB II'], ['J1', 'PAYROLL']]), ['BAB I MENU HR & GA', '1.1 Attendance', '1.1.1 Data', 'BAB II PAYROLL'], 'judul Heading di Word jadi kerangka, isinya tidak ikut');
+  same(J([['', 'BAB I PENDAHULUAN'], ['', '1.1 Latar belakang'], ['', 'Isi paragraf biasa.'], ['', '1.1 Latar belakang']]), ['BAB I PENDAHULUAN', '1.1 Latar belakang'], 'Word tanpa gaya Heading dibaca dari nomornya');
+  let tolak = ''; try { bacaJudul(word([['', 'Halo dunia']])); } catch (e) { tolak = e.message; } ok(/Heading/.test(tolak), 'dokumen tanpa judul memberi pesan yang jelas');
 
   // ---------- zip ----------
   const z = { 'a.txt': Buffer.from('halo '.repeat(500)), 'b/kosong.bin': Buffer.alloc(0) };

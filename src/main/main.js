@@ -120,13 +120,14 @@ function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-// Ukuran tampilan. Desainnya dibuat untuk ruang 1440 x 900; di layar yang lebih sempit (misalnya Windows
-// berskala 150%) tampilan otomatis dikecilkan supaya semuanya muat. Pengguna bisa memilih ukuran sendiri.
+// Ukuran tampilan. Desainnya dibuat untuk ruang 1440 x 900. Di layar luas (misalnya 16 inci berskala 100%)
+// tampilan otomatis dibesarkan supaya tulisannya tidak kekecilan. Di layar sempit hanya dikecilkan sedikit,
+// sisanya tata letak yang menyesuaikan (@media di styles.css). Pengguna bisa memilih ukuran sendiri.
 // Jendela cetak dan blur memakai sesi "cetak" yang terpisah, jadi hasil ekspor tidak ikut mengecil.
-const UKURAN = [70, 75, 80, 85, 90, 100, 110, 125];
+const UKURAN = [70, 75, 80, 85, 90, 100, 110, 125, 140];
 function ukuranOtomatis() {
   const { width, height } = win.getContentBounds();
-  return Math.round(Math.min(1, Math.max(0.7, Math.min(width / 1440, height / (900 + TINGGI_BAR)))) * 100);
+  return Math.round(Math.min(1.3, Math.max(0.9, Math.min(width / 1440, height / (900 + TINGGI_BAR)))) * 100);
 }
 const TINGGI_BAR = 44;   // sama dengan .tb-app di styles.css
 const BAR = (zoom) => ({ color: '#FFFFFF', symbolColor: '#344054', height: Math.round(TINGGI_BAR * zoom) - 1 });
@@ -245,7 +246,8 @@ handle('settings:get', () => db.getSettings());
 handle('settings:set', (obj) => db.setSettings(obj));
 handle('ui:zoomStep', (arah) => ubahUkuran(arah));
 handle('ui:zoom', (zoom) => { const settings = db.setSettings({ zoom: String(zoom) }); return { settings, persen: terapkanUkuran() }; });
-handle('ai:check', () => checkOllama(db.getSettings()));
+// alamat dan model yang sedang diketik di Pengaturan bisa dicek tanpa menyimpannya dulu
+handle('ai:check', (coba = {}) => { const s = db.getSettings(); return checkOllama({ ...s, ollama_url: coba.ollama_url || s.ollama_url, ollama_model: coba.ollama_model || s.ollama_model }); });
 handle('shell:open', (p) => shell.openPath(p));
 handle('shell:show', (p) => shell.showItemInFolder(p));
 
@@ -390,7 +392,7 @@ async function runReplay(recordingId, secrets) {
 // Sebelum ekspor: pastikan semua blur manual sudah terpasang di gambar terbaru
 async function ensureBlurred(bookId) {
   for (const n of db.getTree(bookId)) {
-    if (n.level !== 3 || !n.recording) continue;
+    if (!n.recording) continue;
     for (const s of db.listSteps(n.recording.id)) {
       if (s.hidden || !s.redactions || !s.redactions.length) continue;
       if (s.rendered_path && fs.existsSync(s.rendered_path)) continue;

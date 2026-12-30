@@ -37,7 +37,7 @@ const same = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}${JSO
   db.trashNode(p1);
   same(urut(), ['1.1.1 Attendance Data', '1.2.1 Leave'], 'subbab yang dihapus hilang dari buku');
   let t = db.listTrashNodes(a);
-  same([t.length, t[0].deleted_no, t[0].induk, t[0].isi, t[0].sisa], [1, '1.1.1', 'Attendance', 1, 30], 'subbab masuk ke sampah proyek dengan nomor lamanya');
+  same([t.length, t[0].deleted_no, t[0].induk, t[0].langkah, t[0].sisa], [1, '1.1.1', 'Attendance', 1, 30], 'subbab masuk ke sampah proyek dengan nomor lamanya');
   same(db.listTrashBooks().length, 0, 'subbab tidak masuk ke sampah dashboard');
   ok(fs.existsSync(g1), 'gambarnya masih tersimpan selama di sampah');
   ok(!backup.exportBook(db, a).nodes.some((n) => n.id === p1), 'isi sampah tidak ikut cadangan');

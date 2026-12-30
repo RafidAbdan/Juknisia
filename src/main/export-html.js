@@ -20,6 +20,7 @@ function buildPdfHtml({ db, bookId, scope, userName, watermark = true, withCover
   const needles = [];
   const tocRows = model.items.map((it, i) => {
     if (it.kind === 'bab') { needles.push({ key: i, text: bab(it).join(' ') }); return `<li class="t1"><span>${e(bab(it).join(' '))}</span>${pg(i)}</li>`; }
+    if (it.lanjutan) return '';
     needles.push({ key: i, text: nomor(it) });
     return `<li class="${it.kind === 'sub' ? 't2' : 't3'}"><span>${e(nomor(it))}</span>${pg(i)}</li>`;
   }).join('');
@@ -28,7 +29,7 @@ function buildPdfHtml({ db, bookId, scope, userName, watermark = true, withCover
   for (const it of model.items) {
     if (it.kind === 'bab') { body.push(`<h2 class="bab">${bab(it).map(e).join('<br>')}</h2>`); continue; }
     if (it.kind === 'sub') { body.push(`<h3>${e(nomor(it))}</h3>`); continue; }
-    body.push(`<h4>${e(nomor(it))}</h4>`);
+    if (!it.lanjutan) body.push(`<h4>${e(nomor(it))}</h4>`);
     if (it.intro) body.push(`<p>${e(it.intro)}</p>`);
     if (!it.groups.length) body.push('<p class="muted">(Bagian ini belum direkam.)</p>');
     for (const g of it.groups) {

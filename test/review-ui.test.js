@@ -175,7 +175,7 @@ tes(21, 'format dari file Word: seret file, ganti lewat pop-up, dipakai saat eks
   const z = bacaZip(fs.readFileSync(out)); ok(Object.keys(z).some((k) => /tpl_header/.test(k)) && /1\. Uji/.test(z['word/document.xml'].toString().replace(/<[^>]+>/g, '')), 'ekspor memakai template');
   const pdf = path.join(h.ud, 'f.pdf'); await h.simpanKe(pdf); await h.call('export:run', { bookId: b.id, format: 'pdf', scope: { type: 'all' }, watermark: true, toc: true }); ok(fs.statSync(pdf).size > 5000, 'PDF jadi'); if (process.env.UI_OUT) fs.copyFileSync(pdf, path.join(process.env.UI_OUT, 'format.pdf'));
   await win.click('[data-nav=settings]'); await win.waitForSelector('#pf-card .fwd'); ok(!(await win.locator('[data-fopt=caption].on').count()), 'saklar tersimpan'); await foto(h, 'p7-pengaturan-proyek');
-  await win.click('[data-src=juknisia]'); await win.click('#pf-save'); await win.waitForFunction(() => /Pengaturan proyek disimpan/.test(document.querySelector('#toast').textContent)); ok(await h.call('format:get', b.id) === null, 'kembali ke format Juknisia');
+  await win.click('[data-src=juknisia]'); await win.click('#s-save'); ok(/Lepas template Word/.test(await win.locator('.modal').innerText()), 'harus tanya sebelum template dilepas'); await win.click('.modal button[type=submit]'); await win.waitForFunction(() => /Pengaturan disimpan/.test(document.querySelector('#toast').textContent)); ok(await h.call('format:get', b.id) === null, 'kembali ke format Juknisia');
 }));
 tes(22, 'daftar bab: diketik santai, atau diambil dari file lalu masih bisa diubah', denganApp(async (h) => {
   const { win } = h; await win.click('[data-nav=home]'); await win.click('#h-new'); await win.fill('#n-title', 'Uji daftar');
@@ -195,12 +195,12 @@ tes(23, 'ukuran tampilan menyesuaikan layar, bisa diatur, dan tidak mengubah has
   const { win } = h; const atur = (w, t) => h.app.evaluate(({ BrowserWindow }, [w, t]) => { const x = BrowserWindow.getAllWindows().find((y) => y.isVisible()); x.setMinimumSize(400, 300); x.setContentSize(w, t); }, [w, t]);
   const persen = () => h.app.evaluate(({ BrowserWindow }) => Math.round(BrowserWindow.getAllWindows().find((y) => y.isVisible()).webContents.getZoomFactor() * 100));
   const tunggu = async (n) => { for (let i = 0; i < 40; i++) { if (await persen() === n) return; await win.waitForTimeout(100); } throw new Error(`ukuran ${await persen()}%, seharusnya ${n}%`); };
-  await atur(1280, 735); await tunggu(78); await win.waitForTimeout(400);
-  ok(await win.evaluate(() => window.innerWidth) >= 1540, 'ruang tampilan bertambah'); await win.click('[data-nav=home]'); await foto(h, 'z1-dashboard'); await win.click('#h-new'); await win.waitForSelector('#wf'); await foto(h, 'z2-proyek-baru');
+  await atur(1920, 1040); await tunggu(110); await atur(2560, 1500); await tunggu(130); await atur(1280, 735); await tunggu(90); await win.waitForTimeout(400);
+  ok(await win.evaluate(() => window.innerWidth) >= 1400, 'ruang tampilan bertambah'); await win.click('[data-nav=home]'); await foto(h, 'z1-dashboard'); await win.click('#h-new'); await win.waitForSelector('#wf'); await foto(h, 'z2-proyek-baru');
   const d = await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }]); const id = (await h.call('books:list'))[0].id;
   const sampul = async (n) => { const f = path.join(h.ud, n); await h.simpanKe(f); await h.call('export:run', { bookId: id, format: 'docx', scope: { type: 'all' }, watermark: true, toc: true }); const z = require('../src/main/zip').bacaZip(fs.readFileSync(f)); return Math.max(...Object.keys(z).filter((k) => /media\/.*png$/.test(k)).map((k) => z[k].readUInt32BE(16))); };
   const kecil = await sampul('a.docx'); await h.call('ui:zoom', '100'); await tunggu(100); ok(kecil === await sampul('b.docx') && kecil > 1000, 'lebar sampul berubah: ' + kecil);
-  await win.keyboard.press('Control+-'); await tunggu(90); await win.keyboard.press('Control+0'); await tunggu(78);
+  await win.keyboard.press('Control+-'); await tunggu(90); await win.keyboard.press('Control+-'); await tunggu(85); await win.keyboard.press('Control+0'); await tunggu(90);
   ok((await h.call('settings:get')).zoom === 'auto', 'kembali otomatis');
   // title bar: petunjuk lokasi bisa diklik
   const jejak = () => win.locator('#jejak').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
@@ -213,6 +213,60 @@ tes(21, 'ekspor dikunci sampai posisi blur dicek, dan tombolnya langsung membuka
   await win.click('[data-nav=export]'); await win.waitForSelector('#x-cek'); ok(await win.locator('#x-go').isDisabled(), 'ekspor harus dikunci'); await foto(h, 'p9-ekspor');
   await win.click('#x-cek'); await win.waitForSelector('#i-blurok'); await foto(h, 'p10-editor'); await win.click('[data-tab=replay]'); await win.waitForSelector('#i-run'); await win.click('[data-tab=dok]'); await win.waitForSelector('.sheet'); await foto(h, 'p11-dokumen');
   await win.click('#i-blurok'); await win.waitForSelector('#i-blurok', { state: 'detached' }); await win.click('[data-nav=book]'); await win.waitForSelector('.tree'); await win.click('[data-nav=export]'); await win.waitForSelector('#x-go:not([disabled])');
+}));
+
+// ---------------------------------------------------------------- 25
+tes(25, 'sub bab bisa dipilih dan direkam langsung dari kerangka', denganApp(async (h) => {
+  const { win } = h; const s = await server({ '/': '<button id="a">Lihat</button>' });
+  try {
+    const l2 = win.locator('.tr.l2').first();
+    await l2.locator('.t').click(); await win.waitForSelector('.tr.l2.sel'); ok(/Rekam sub bab ini/.test(await win.locator('#d-rec').innerText()), 'tombol rekam di panel');
+    await l2.locator('[data-rek]').click(); await win.fill('.modal input[name=url]', s.url + '/'); await win.click('.modal button[type=submit]');
+    await win.waitForFunction(() => /Buka halaman/.test(document.body.innerText), null, { timeout: 30000 });
+    await sleep(1500); await win.click('#r-stop'); await win.waitForSelector('.ed', { timeout: 60000 });
+    ok(/1\.1 Attendance/.test(await win.locator('.ed-head h1').innerText()), 'editor sub bab'); await foto(h, 'p20-editor-sub');
+    await win.click('[data-nav=book]'); await win.waitForSelector('.tree');
+    ok(/1 langkah/.test(await win.locator('.tr.l2').first().innerText()) && await win.locator('.tr.l3 [data-rek]').count() === 1, 'status di kerangka'); await foto(h, 'p21-buku-sub');
+  } finally { await s.close(); }
+}));
+
+// ---------------------------------------------------------------- 26
+tes(26, 'pengaturan tidak hilang diam-diam: satu tombol simpan, tanya sebelum pindah, isian dicek', denganApp(async (h) => {
+  const { win } = h; const { templat } = require('./templat-word'); const id = (await h.call('books:list'))[0].id;
+  const s = await server({ '/api/tags': '{}' });
+  const buku = async () => (await h.call('books:list')).find((x) => x.id === id); const set = () => h.call('settings:get');
+  const modal = () => win.locator('.modal').innerText(); const toast = (t) => win.waitForFunction((t) => document.querySelector('#toast').textContent.includes(t), t);
+  try {
+    await win.click('[data-nav=settings]'); await win.waitForSelector('#s-bar'); ok(await win.locator('#s-save').isDisabled(), 'tombol simpan mati kalau belum ada perubahan');
+    // 1: pindah menu tanpa simpan
+    await win.fill('#s-name', 'Andi'); await win.waitForSelector('#s-bar.ada'); await foto(h, 'r1-belum-disimpan');
+    await win.click('[data-nav=book]'); ok(/belum disimpan/.test(await modal()), 'harus tanya'); await foto(h, 'r2-tanya'); await win.click('#g-batal'); ok(await win.inputValue('#s-name') === 'Andi', 'isian tetap ada');
+    // 2 dan 3: satu tombol menyimpan kartu proyek dan kartu bawah
+    await win.fill('#pf-url', '192.168.1.5/erp'); await win.locator('[data-sw=mask_patterns]').click(); await win.click('#s-save'); await toast('Pengaturan disimpan');
+    ok((await buku()).app_url === 'http://192.168.1.5/erp' && (await set()).user_name === 'Andi' && (await set()).mask_patterns === '0', 'semua kartu tersimpan');
+    ok(await win.inputValue('#pf-url') === 'http://192.168.1.5/erp' && await win.locator('#s-save').isDisabled(), 'tampilan sesudah simpan');
+    // simpan / jangan simpan dari pertanyaan
+    await win.fill('#s-name', 'Lain'); await win.click('[data-nav=book]'); await win.click('#g-buang'); await win.waitForSelector('.tree'); ok((await set()).user_name === 'Andi', 'dibuang');
+    await win.click('[data-nav=settings]'); await win.fill('#s-name', 'Baru'); await win.click('#logo'); await win.click('#g-simpan'); await win.waitForSelector('.proyek'); ok((await set()).user_name === 'Baru', 'disimpan lalu pindah');
+    await win.locator('.proyek').first().click(); await win.waitForSelector('.tree'); await win.click('[data-nav=settings]'); await win.waitForSelector('#s-bar');
+    // 5: Word tanpa file ditolak, tidak ada yang tersimpan
+    await win.click('[data-src=word]'); await win.fill('#s-name', 'Setengah'); await win.click('#s-save'); await toast('File Word belum dipilih'); ok((await set()).user_name === 'Baru', 'tidak boleh tersimpan sebagian'); await win.click('#s-batal'); await win.waitForSelector('#s-bar:not(.ada)');
+    // 6: cek koneksi tidak menyimpan
+    await win.locator('[data-sw=safe_replay]').click(); await win.fill('#s-url', s.url); await win.click('#s-check'); await win.waitForFunction(() => /belum disimpan/.test(document.querySelector('#s-ai').textContent)); ok((await set()).safe_replay === '1' && (await set()).ollama_url !== s.url, 'cek koneksi ikut menyimpan');
+    // 7: alamat ngawur
+    for (const x of ['asdf', 'ftp://127.0.0.1', 'http://a b', 'http://999.1.1.1']) { await win.fill('#s-url', x); await win.click('#s-save'); await toast('Alamat Ollama tidak dikenali'); await win.evaluate(() => { document.querySelector('#toast').textContent = ''; }); }
+    for (const [x, y] of [['127.0.0.1:11434/', 'http://127.0.0.1:11434'], ['server:11434', 'http://server:11434'], ['', 'http://127.0.0.1:11434']]) { await win.fill('#s-url', x); await win.fill('#s-name', 'N' + y + x); await win.click('#s-save'); await toast('Pengaturan disimpan'); ok((await set()).ollama_url === y, `${x} jadi ${(await set()).ollama_url}`); await win.evaluate(() => { document.querySelector('#toast').textContent = ''; }); }
+    // 4: melepas template Word, 8: salin dari proyek
+    const f = path.join(h.ud, 'Template perusahaan.docx'); fs.writeFileSync(f, await templat()); await h.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, f);
+    await win.click('[data-src=word]'); await win.click('#f-pick'); await win.waitForSelector('.fwd'); await win.click('#s-save'); await toast('Pengaturan disimpan');
+    await win.click('[data-src=juknisia]'); await win.click('#s-save'); await win.click('.modal [data-x]'); ok(await h.call('format:get', id), 'batal = template tetap ada'); await win.click('#s-batal'); await win.waitForSelector('.fwd');
+    const b2 = await h.call('books:create', 'Proyek kedua', '', ''); await win.click('#logo'); await win.locator('.proyek', { hasText: 'Proyek kedua' }).click(); await win.waitForSelector('.kerangka'); await win.click('[data-nav=settings]'); await win.click('[data-src=salin]');
+    await win.waitForSelector('.contoh .ket'); ok(/Contoh dengan format Manual Book Modul HR/.test(await win.locator('.contoh').innerText()) && /disalin sekali/.test(await win.locator('#pf-card').innerText()), 'contoh format salinan'); await foto(h, 'r3-salin');
+    await win.click('#s-save'); await toast('Pengaturan disimpan'); ok((await h.call('format:get', typeof b2 === 'object' ? b2.id : b2)).name === 'Template perusahaan.docx', 'format tersalin');
+    // menutup jendela
+    await win.fill('#s-name', 'Tutup'); ok(!(await h.tutup()), 'jendela harus menunggu jawaban'); ok(/belum disimpan/.test(await modal()), 'tanya sebelum ditutup');
+    const habis = new Promise((ya) => h.proc.once('exit', () => ya(true))); await win.click('#g-simpan').catch(() => {}); ok(await Promise.race([habis, sleep(9000).then(() => false)]), 'jendela tertutup setelah dijawab');
+  } finally { await s.close(); }
 }));
 
 // ---------------------------------------------------------------- pelaksana

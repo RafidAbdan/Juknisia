@@ -66,7 +66,7 @@ function modal({ title, text = '', fields = [], ok = 'Simpan', cancel = 'Batal',
 const confirmBox = (title, text, ok = 'Ya, lanjutkan') => modal({ title, text, ok, danger: true }).then((v) => v !== null);
 
 function byId(id) { return S.tree.find((n) => n.id === id); }
-function partsOf(tree) { return tree.filter((n) => n.level === 3); }
+function partsOf(tree) { return tree.filter((n) => n.bagian); }
 function counts(tree) {
   const c = { final: 0, draf: 0, update: 0, belum: 0, gagal: 0, proses: 0 };
   for (const n of partsOf(tree)) c[n.status] = (c[n.status] || 0) + 1;
@@ -158,7 +158,8 @@ function go(view) { S.view = view; $('#view').scrollTop = 0; render(); }
 const terkunci = () => ['record', 'process'].includes(S.view) || !!(S.upd && S.upd.running);
 // pindah menu: data yang dibutuhkan layar itu dimuat dulu
 async function buka(nav) {
-  if (terkunci()) return;
+  if (terkunci() || (nav === 'settings' && S.view === 'settings')) return;
+  if (!(await bolehPindah())) return;
   if (nav === 'home') { S.inProject = false; S.dash = await call('books:dash'); }
   if (nav === 'trash') S.trash = await call('trash:list', S.inProject ? S.bookId : null);
   if (nav === 'export') await loadExports();
@@ -256,8 +257,8 @@ const SAKLAR = [['font', 'Font dan ukuran teks'], ['heading', 'Judul dan penomor
 function formatHtml(st) {
   const lain = S.books.filter((b) => !S.inProject || b.id !== S.bookId);
   let h = pilihan('src', [['juknisia', 'Format Juknisia', 'Bawaan aplikasi'], ['word', 'Dari file Word', 'Template .docx'], ['salin', 'Salin dari proyek', lain.length ? 'Pakai format yang ada' : 'Belum ada proyek lain', !lain.length]], st.src);
-  if (st.src === 'salin') h += `<select class="input" id="f-salin" aria-label="Proyek yang formatnya disalin" style="margin-top:10px">${lain.map((b) => `<option value="${b.id}" ${b.id === st.salin ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select>`;
-  if (st.src === 'word' && !st.word) h += `<div class="drop" id="f-drop"><div class="row">${ik('ekspor', 26)}<b>Seret file .docx ke sini</b><span class="muted">atau</span><button type="button" class="btn pri" id="f-pick">Pilih file</button></div><p>Pakai Google Docs? Buka File, Download, lalu pilih Microsoft Word (.docx).</p></div><p class="small muted" style="margin-top:8px">File dibaca di laptop ini saja. Kalau belum ada file, format bawaan dipakai dulu.</p>`;
+  if (st.src === 'salin') h += `<select class="input" id="f-salin" aria-label="Proyek yang formatnya disalin" style="margin-top:10px">${lain.map((b) => `<option value="${b.id}" ${b.id === st.salin ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select><p class="small muted" style="margin-top:8px">Formatnya disalin sekali saat disimpan. Kalau format proyek itu diubah nanti, proyek ini tidak ikut berubah.</p>`;
+  if (st.src === 'word' && !st.word) h += `<div class="drop" id="f-drop"><div class="row">${ik('ekspor', 26)}<b>Seret file .docx ke sini</b><span class="muted">atau</span><button type="button" class="btn pri" id="f-pick">Pilih file</button></div><p>Pakai Google Docs? Buka File, Download, lalu pilih Microsoft Word (.docx).</p></div><p class="small muted" style="margin-top:8px">File dibaca di laptop ini saja.${S.inProject ? '' : ' Kalau belum ada file, format bawaan dipakai dulu.'}</p>`;
   if (st.src === 'word' && st.word) {
     const w = st.word;
     h += `<div class="fwd"><div class="row between"><div><b>${esc(w.name)}</b><div class="small muted">Hanya gayanya yang diambil, isi dokumennya tidak ikut.</div></div><button type="button" class="link" id="f-ganti">Ganti file</button></div>
@@ -268,6 +269,11 @@ function formatHtml(st) {
 }
 function bindFormat(root, st, ulang) {
   $$('[data-src]', root).forEach((b) => (b.onclick = () => { st.src = b.dataset.src; if (st.src === 'salin' && !st.salin) st.salin = +(S.books.find((x) => !S.inProject || x.id !== S.bookId) || {}).id; ulang(); }));
+  // contoh halaman proyek yang disalin dimuat sekali per proyek
+  if (st.src === 'salin' && st.salin && st.salinId !== st.salin) {
+    const id = st.salin;
+    call('format:get', id).catch(() => null).then((f) => { if (st.src !== 'salin' || st.salin !== id || !root.isConnected) return; st.salinId = id; st.salinFmt = f; ulang(); });
+  }
   if ($('#f-salin')) $('#f-salin').onchange = (e) => { st.salin = +e.target.value; ulang(); };
   const pakai = (f) => { if (f) { st.word = f; ulang(); } };
   if ($('#f-pick')) $('#f-pick').onclick = async () => pakai(await call('format:pick').catch(() => null));
@@ -302,9 +308,10 @@ function popupWord(sekarang) {
 }
 // contoh satu halaman dengan format yang dipilih
 function contohHalaman(st) {
-  const w = st.src === 'word' ? st.word : null;
+  const w = st.src === 'word' ? st.word : st.src === 'salin' ? st.salinFmt : null;
+  const asal = st.src === 'salin' ? (S.books.find((b) => b.id === st.salin) || {}).title || 'proyek lain' : '';
   if (st.src === 'word' && !w) return '<div class="hal kosong">Contoh halaman muncul di sini setelah file dipilih</div>';
-  if (st.src === 'salin') return `<div class="hal kosong">Mengikuti format ${esc((S.books.find((b) => b.id === st.salin) || {}).title || 'proyek lain')}</div>`;
+  if (asal && st.salinId !== st.salin) return '<div class="hal kosong">Memuat contoh…</div>';
   const on = (k) => w && w.opts[k] && w.punya[k]; const s = w && w.style;
   const css = (o, uk) => `font-family:'${esc(String(o.font).replace(/['\\;]/g, ''))}',serif;font-size:${Math.max(9, Math.min(17, o.size * uk))}px;font-weight:${o.bold ? 700 : 400};font-style:${o.italic ? 'italic' : 'normal'};color:#${o.color};text-align:${o.align === 'justify' ? 'left' : o.align};text-transform:${o.caps ? 'uppercase' : 'none'}`;
   const tnr = { font: on('font') ? s.body.font : 'Times New Roman', bold: true, color: '000000' };
@@ -313,7 +320,7 @@ function contohHalaman(st) {
   const cp = on('caption') ? s.caption : { ...tnr, size: 11, align: 'center', label: 'Gambar', perBab: true, sep: '' };
   const g = (p) => `<i class="ln" style="width:${p}%"></i>`;
   const kepala = on('hf') && (s.header || s.logo) ? `<div class="kop">${s.logo ? `<img src="${s.logo}" alt="">` : ''}<span>${esc(s.header.slice(0, 60))}</span></div>` : '';
-  return `<div class="hal">${kepala}<div style="${css(h(0), 0.95)}">${esc(no(0, 'BAB I'))} Menu HR Management</div>${g(100)}${g(86)}<div style="${css(h(1), 0.95)}">${esc(no(1, '1.1'))} Attendance</div>${g(100)}${g(64)}<div class="gb"></div><div style="${css(cp, 0.95)}">${esc(cp.label)} ${cp.perBab ? '1.1' : '1'}${cp.sep} Tampilan menu</div>${g(100)}${g(92)}${g(48)}</div><div class="ket">${w ? `Contoh dengan ${esc(w.name)}` : 'Contoh format bawaan'}</div>`;
+  return `<div class="hal">${kepala}<div style="${css(h(0), 0.95)}">${esc(no(0, 'BAB I'))} Menu HR Management</div>${g(100)}${g(86)}<div style="${css(h(1), 0.95)}">${esc(no(1, '1.1'))} Attendance</div>${g(100)}${g(64)}<div class="gb"></div><div style="${css(cp, 0.95)}">${esc(cp.label)} ${cp.perBab ? '1.1' : '1'}${cp.sep} Tampilan menu</div>${g(100)}${g(92)}${g(48)}</div><div class="ket">${asal ? (w ? `Contoh dengan format ${esc(asal)}` : `${esc(asal)} memakai format bawaan Juknisia`) : w ? `Contoh dengan ${esc(w.name)}` : 'Contoh format bawaan'}</div>`;
 }
 
 // Pengisi daftar bab: diketik/ditempel, atau diambil dari file lalu masih bisa diubah.
@@ -328,7 +335,7 @@ function hasilBab(teks) {
   const L = Kerangka.nomori(Kerangka.baca(teks), S.inProject ? S.tree.filter((n) => n.level === 1).length : 0);
   if (!L.length) return '<p class="small muted">Belum ada judul yang terbaca.</p>';
   const j = (l) => L.filter((n) => n.level === l).length;
-  return `<div class="hasil"><div class="small"><b>Hasilnya:</b> ${j(1)} bab, ${j(2)} sub bab, ${j(3)} bagian</div><ul>${L.map((n) => `<li class="t${n.level}"><b>${n.nomor}</b> ${esc(n.title)}</li>`).join('')}</ul></div>${j(3) ? '' : '<p class="small muted">Yang direkam nanti adalah bagian (nomor tiga angka, misalnya 1.1.1). Bisa ditulis di sini atau ditambah belakangan.</p>'}`;
+  return `<div class="hasil"><div class="small"><b>Hasilnya:</b> ${j(1)} bab, ${j(2)} sub bab, ${j(3)} bagian</div><ul>${L.map((n) => `<li class="t${n.level}"><b>${n.nomor}</b> ${esc(n.title)}</li>`).join('')}</ul></div>${j(3) ? '' : '<p class="small muted">Sub bab (1.1) bisa langsung direkam. Kalau isinya banyak, pecah jadi bagian (1.1.1), bisa ditulis di sini atau ditambah belakangan.</p>'}`;
 }
 function bindDaftarBab(root, D, ulang) {
   $$('[data-cara]', root).forEach((b) => (b.onclick = () => { D.cara = b.dataset.cara; ulang(); }));
@@ -389,7 +396,7 @@ function viewTrash(v) {
   const buku = id && S.books.find((b) => b.id === id);
   const baris = (x) => {
     const muka = id ? `<div class="no">${esc(x.deleted_no || ['', 'Bab', 'Sub bab', 'Bagian'][x.level])}</div>` : `<div class="cov c${(x.id - 1) % 3}">Buku<br>Panduan</div>`;
-    const asal = !id ? `Proyek, ${x.parts} bagian` : x.level === 1 ? `Bab, berisi ${x.isi} sub bab` : x.level === 2 ? `Sub bab dari ${x.induk}, berisi ${x.isi} bagian` : `Bagian dari ${x.induk}, ${x.isi ? x.isi + ' langkah' : 'belum direkam'}`;
+    const asal = !id ? `Proyek, ${x.parts} bagian` : x.level === 1 ? `Bab, berisi ${x.isi} sub bab` : x.level === 2 ? `Sub bab dari ${x.induk}, berisi ${[x.langkah ? x.langkah + ' langkah' : '', x.isi || !x.langkah ? x.isi + ' bagian' : ''].filter(Boolean).join(' dan ')}` : `Bagian dari ${x.induk}, ${x.langkah ? x.langkah + ' langkah' : 'belum direkam'}`;
     return `<div class="sb">${muka}<div class="t"><b>${esc(x.title)}</b><span>${esc(asal)}</span></div><div class="w">Dihapus ${hariIni(x.deleted_at).replace(/^[HK]/, (c) => c.toLowerCase())}</div><div class="w sisa ${x.sisa <= 3 ? 'dkt' : ''}">${x.sisa ? x.sisa + ' hari lagi' : 'Dihapus saat aplikasi dibuka lagi'}</div><button class="btn" data-back="${x.id}">Pulihkan</button><button class="link merah" data-purge="${x.id}">Hapus permanen</button></div>`;
   };
   v.innerHTML = `<div class="page-head"><div class="t">${buku ? `<div class="kecil">${esc(buku.title)}</div>` : ''}<h1>${id ? 'Sampah bab dan subbab' : 'Sampah proyek'}</h1><p>${id ? 'Hanya berisi yang dihapus dari proyek ini. Pulihkan untuk mengembalikan ke tempat semula.' : 'Proyek yang dihapus masih bisa dipulihkan sebelum waktunya habis.'}</p></div>
@@ -528,6 +535,8 @@ function renderTree(el) {
   const show = (n) => !vis || vis.has(n.id);
   const caret = (n) => `<span class="car ${S.closed.has(n.id) && !vis ? 'closed' : ''}" data-tog="${n.id}">▼</span>`;
   const acts = (n) => `<span class="acts"><button class="icon-btn" data-act="rename" data-id="${n.id}" title="Ubah nama">✎</button><button class="icon-btn" data-act="up" data-id="${n.id}" title="Naikkan">↑</button><button class="icon-btn" data-act="down" data-id="${n.id}" title="Turunkan">↓</button><button class="icon-btn" data-act="del" data-id="${n.id}" title="Pindahkan ke Sampah" aria-label="Pindahkan ke Sampah">${ik('sampah', 15)}</button></span>`;
+  // sub bab dan bagian sama-sama bisa dipilih dan direkam
+  const ujung = (n) => (!n.recording ? `<button class="link" data-rek="${n.id}">Rekam sekarang</button>` : `<span class="lg">${n.step_count} langkah</span><span class="pill p-${n.cek ? 'update' : n.status}">${n.cek ? 'Cek blur' : STATUS_LABEL[n.status]}</span>`);
   let h = '';
   for (const b of babs) {
     if (!show(b)) continue;
@@ -535,11 +544,11 @@ function renderTree(el) {
     if (S.closed.has(b.id) && !vis) continue;
     for (const s of S.tree.filter((n) => n.parent_id === b.id)) {
       if (!show(s)) continue;
-      h += `<div class="tr l2">${caret(s)}<span class="t">${esc(s.number)} ${esc(s.title)}</span>${acts(s)}</div>`;
+      h += `<div class="tr l2 ${S.selectedId === s.id ? 'sel' : ''}" data-node="${s.id}">${caret(s)}<span class="t">${esc(s.number)} ${esc(s.title)}</span>${acts(s)}${ujung(s)}</div>`;
       if (S.closed.has(s.id) && !vis) continue;
       for (const k of S.tree.filter((n) => n.parent_id === s.id)) {
         if (!show(k)) continue;
-        h += `<div class="tr l3 ${S.selectedId === k.id ? 'sel' : ''}" data-node="${k.id}"><span class="t">${esc(k.number)} ${esc(k.title)}</span>${acts(k)}${k.status === 'belum' ? `<button class="link" data-rek="${k.id}">Rekam sekarang</button>` : `<span class="lg">${k.step_count} langkah</span><span class="pill p-${k.cek ? 'update' : k.status}">${k.cek ? 'Cek blur' : STATUS_LABEL[k.status]}</span>`}</div>`;
+        h += `<div class="tr l3 ${S.selectedId === k.id ? 'sel' : ''}" data-node="${k.id}"><span class="t">${esc(k.number)} ${esc(k.title)}</span>${acts(k)}${ujung(k)}</div>`;
       }
       if (!vis) h += `<div class="add-row"><button data-add-part="${s.id}">+ Bagian</button></div>`;
     }
@@ -549,7 +558,7 @@ function renderTree(el) {
 
   $$('[data-tog]', el).forEach((c) => (c.onclick = () => { const id = +c.dataset.tog; S.closed.has(id) ? S.closed.delete(id) : S.closed.add(id); renderTree(el); }));
   $$('[data-node]', el).forEach((n) => (n.onclick = async (e) => {
-    if (e.target.closest('[data-act], [data-rek]')) return;
+    if (e.target.closest('[data-act], [data-rek], [data-tog]')) return;
     S.selectedId = +n.dataset.node; await loadDetail(); renderTree(el); renderDetail($('#detail'));
   }));
   $$('[data-rek]', el).forEach((b) => (b.onclick = () => startRecording(+b.dataset.rek)));
@@ -581,12 +590,12 @@ async function nodeAction(id, act) {
 
 function renderDetail(el) {
   const n = S.selectedId && byId(S.selectedId);
-  if (!n || n.level !== 3) {
-    el.innerHTML = `<div class="sec"><div class="num">CARA PAKAI</div><h2>Mulai dari satu bagian</h2>
+  if (!n || n.level === 1) {
+    el.innerHTML = `<div class="sec"><div class="num">CARA PAKAI</div><h2>Mulai dari satu sub bab atau bagian</h2>
       <ol class="muted small" style="padding-left:18px;line-height:1.9">
-        <li>Susun kerangka: Bab → Sub bab → Bagian.</li>
-        <li>Pilih satu bagian di kerangka.</li>
-        <li>Klik <b>Rekam bagian ini</b>, kerjakan menunya seperti biasa.</li>
+        <li>Susun kerangka: Bab → Sub bab → Bagian (bagian boleh tidak ada).</li>
+        <li>Pilih satu sub bab atau bagian di kerangka.</li>
+        <li>Klik <b>Rekam</b>, kerjakan menunya seperti biasa.</li>
         <li>Klik <b>Selesai</b>. Juknisia memutar ulang, ambil gambar, dan menulis kalimatnya.</li>
         <li>Cek di editor, lalu ekspor ke Word atau PDF.</li>
       </ol></div>
@@ -613,7 +622,7 @@ function renderDetail(el) {
     ${sections.length ? `<div class="sec"><div class="small muted" style="font-weight:600">Isi bagian</div><div class="chip-list">${sections.map((s, i) => `<div>${LETTERS[i]}. ${esc(s.section_title)}</div>`).join('')}</div></div>` : ''}
     <div class="sec stack">
       ${has ? '<button class="btn pri blk" id="d-edit">Buka editor</button><div class="dua-b"><button class="btn" id="d-replay">Perbarui gambar</button><button class="btn" id="d-rec">Rekam ulang</button></div>'
-        : '<button class="btn pri blk" id="d-rec">Rekam bagian ini</button>'}
+        : '<button class="btn pri blk" id="d-rec">Rekam ' + (n.level === 2 ? 'sub bab' : 'bagian') + ' ini</button>'}
       ${has ? `<button class="link mut" id="d-flag">${n.needs_update ? 'Hapus tanda “perlu update”' : 'Tandai perlu update'}</button>` : ''}
       ${has ? '<div class="small muted" style="text-align:center">Perbarui gambar memutar ulang langkahnya, teks tidak berubah.</div>' : ''}
     </div>`;
@@ -663,7 +672,7 @@ function viewRecordings(v) {
   v.innerHTML = `<div class="page-head"><div class="t"><h1>Rekaman</h1><p>Semua bagian yang sudah direkam di buku ini. Klik satu baris untuk membuka editornya.</p></div></div>
   <section class="card">${rows.length ? `<table class="list"><tr><th>Bagian</th><th>Langkah</th><th>Direkam</th><th>Status</th><th></th></tr>
     ${rows.map((n) => `<tr class="click" data-open="${n.id}"><td><b>${esc(n.number)}</b> ${esc(n.title)}</td><td>${n.step_count || 0}</td><td class="muted">${fmtDate(n.recording.created_at)}</td><td><span class="pill p-${n.status}">${STATUS_LABEL[n.status]}</span></td><td style="text-align:right"><button class="btn sm" data-rerec="${n.id}">Rekam ulang</button></td></tr>`).join('')}</table>`
-    : '<div class="empty"><h3>Belum ada rekaman</h3><p class="muted">Pilih satu bagian di Buku panduan lalu klik Rekam bagian ini.</p></div>'}</section>`;
+    : '<div class="empty"><h3>Belum ada rekaman</h3><p class="muted">Pilih satu sub bab atau bagian di Buku panduan lalu klik Rekam.</p></div>'}</section>`;
   $$('[data-open]', v).forEach((r) => (r.onclick = (e) => { if (e.target.closest('[data-rerec]')) return; openEditor(+r.dataset.open); }));
   $$('[data-rerec]', v).forEach((b) => (b.onclick = () => startRecording(+b.dataset.rerec)));
 }
@@ -878,7 +887,7 @@ function patchStep(id, f) { const s = S.ed.steps.find((x) => x.id === id); if (s
 function numbering() {
   const n = byId(S.ed.nodeId);
   let fig = 0;
-  for (const x of S.tree) { if (x.id === n.id) break; if (x.level === 3 && x.bab_index === n.bab_index) fig += x.step_count || 0; }
+  for (const x of S.tree) { if (x.id === n.id) break; if (x.bagian && x.bab_index === n.bab_index) fig += x.step_count || 0; }
   const map = {}; let sec = -1; let k = 0;
   for (const s of S.ed.steps) {
     if (s.type === 'section') { sec++; k = 0; map[s.id] = { letter: LETTERS[sec] }; continue; }
@@ -912,7 +921,7 @@ function viewEditor(v) {
   v.innerHTML = `
   <header class="bar ed-head">
     <button class="kotak" data-nav="book" aria-label="Kembali ke buku panduan">${ik('kembali')}</button>
-    <div class="t"><small>${bab ? esc(bab.label) : ''}${sub ? `, ${esc(sub.number)} ${esc(sub.title)}` : ''}</small><h1>${esc(n.number)} ${esc(n.title)} <span class="pill p-${S.ed.pending ? 'update' : n.status}">${S.ed.pending ? 'Rekaman baru, belum dipakai' : STATUS_LABEL[n.status]}</span></h1></div>
+    <div class="t"><small>${bab ? esc(bab.label) : ''}${sub && sub.level === 2 ? `, ${esc(sub.number)} ${esc(sub.title)}` : ''}</small><h1>${esc(n.number)} ${esc(n.title)} <span class="pill p-${S.ed.pending ? 'update' : n.status}">${S.ed.pending ? 'Rekaman baru, belum dipakai' : STATUS_LABEL[n.status]}</span></h1></div>
     <button class="link" id="e-ai">Tulis ulang teks</button>
     <button class="btn ${S.ed.pending ? 'pri' : ''}" id="e-replay">${S.ed.pending ? 'Coba putar ulang lagi' : 'Perbarui gambar'}</button>
     ${S.ed.pending ? '' : `<button class="btn pri" id="e-final">${n.is_final ? 'Batalkan final' : 'Tandai final'}</button>`}
@@ -1314,12 +1323,13 @@ async function runUpdateAll(ids) {
 function viewSettings(v) {
   const st = S.settings;
   const book = S.inProject && S.books.find((b) => b.id === S.bookId);
-  v.innerHTML = `<div class="page-head"><div class="t">${book ? `<div class="kecil">${esc(book.title)}</div>` : ''}<h1>Pengaturan</h1><p>Semua pengaturan disimpan di laptop ini.</p></div></div>
-  ${book ? `<section class="card" id="pf-card" style="max-width:1100px;margin-bottom:20px"></section>` : ''}
-  <div class="set" style="max-width:1100px">
+  S.awal = null;
+  v.innerHTML = `<div class="atur-p"><div class="page-head"><div class="t">${book ? `<div class="kecil">${esc(book.title)}</div>` : ''}<h1>Pengaturan</h1><p>Semua pengaturan disimpan di laptop ini.</p></div></div>
+  ${book ? `<section class="card" id="pf-card" style="margin-bottom:20px"></section>` : ''}
+  <div class="set">
     <section class="card"><div class="card-h">Profil & keamanan</div><div style="padding:6px 24px 22px">
       <label class="f">Nama pengguna (untuk watermark & riwayat ekspor)</label><input class="input" id="s-name" value="${esc(st.user_name)}">
-      <label class="f" for="s-zoom">Ukuran tampilan</label><select class="input" id="s-zoom"><option value="auto">Otomatis, menyesuaikan layar</option>${[70, 75, 80, 85, 90, 100, 110, 125].map((u) => `<option value="${u}" ${st.zoom === String(u) ? 'selected' : ''}>${u}%</option>`).join('')}</select>
+      <label class="f" for="s-zoom">Ukuran tampilan</label><select class="input" id="s-zoom"><option value="auto">Otomatis, menyesuaikan layar</option>${[70, 75, 80, 85, 90, 100, 110, 125, 140].map((u) => `<option value="${u}" ${st.zoom === String(u) ? 'selected' : ''}>${u}%</option>`).join('')}</select>
       <p class="small muted" style="margin-top:6px">Langsung berubah. Pintasannya Ctrl + dan Ctrl -, lalu Ctrl 0 untuk kembali otomatis.</p>
       <hr>
       <div class="sw-row">Putar ulang tanpa menampilkan jendela browser<button class="sw ${st.replay_headless !== '0' ? 'on' : ''}" data-sw="replay_headless"></button></div>
@@ -1341,36 +1351,99 @@ function viewSettings(v) {
       <div class="muted small" style="line-height:1.6;margin-top:6px">Sekarang dipakai: <b>${esc(S.info.browser.label)}</b>. Browser rekaman memakai profil terpisah dari Chrome harianmu, jadi login ke aplikasi cukup sekali di sana.</div>
     </div></section>
   </div>
-  <div class="row" style="max-width:1100px;justify-content:flex-end;margin-top:18px"><button class="btn pri" id="s-save">Simpan pengaturan</button></div>`;
+  <div class="simpan-bar" id="s-bar"><span id="s-ket" role="status"></span><button class="btn" id="s-batal">Batalkan perubahan</button><button class="btn pri" id="s-save">Simpan perubahan</button></div></div>`;
   if (book) kartuFormat(book);
   $('#s-zoom').onchange = async (e) => { S.settings = (await call('ui:zoom', e.target.value)).settings; };
   $$('[data-sw]').forEach((b) => (b.onclick = () => b.classList.toggle('on')));
   bindModelPicker();
-  $('#s-check').onclick = async () => {
-    await saveSettings(false);
-    await loadModels();
-  };
-  $('#s-save').onclick = () => saveSettings(true);
+  $('#s-check').onclick = loadModels;   // hanya mengecek, tidak menyimpan apa pun
+  $('#s-save').onclick = () => simpanPengaturan();
+  $('#s-batal').onclick = async () => { S.awal = null; await muatPengaturan(); };
+  S.awal = sidikPengaturan(); segarBar();
+  for (const ev of ['input', 'change', 'click']) $('.atur-p', v).addEventListener(ev, () => setTimeout(segarBar));
   if (!S.models) loadModels();
 }
 
-// Pengaturan khusus satu proyek: alamat aplikasi dan format dokumen. Disimpan dengan tombolnya sendiri.
+// Pengaturan khusus satu proyek: alamat aplikasi dan format dokumen. Disimpan bersama pengaturan lain.
 function kartuFormat(book) {
   const P = S.pf; const el = $('#pf-card');
   if (!P.src) Object.assign(P, { src: P.cur ? 'word' : 'juknisia', word: P.cur, url: book.app_url || '' });
   el.innerHTML = `<div class="card-h">Proyek ini</div><div class="pf"><div class="pad"><div><label class="f" for="pf-url">Alamat aplikasi yang direkam</label><input class="input" id="pf-url" value="${esc(P.url)}" placeholder="http://alamat-aplikasi"></div>
-      <div><div class="f">Format dokumen</div>${formatHtml(P)}</div><div class="acts"><button class="btn pri" id="pf-save">Simpan pengaturan proyek</button></div></div><aside class="contoh">${contohHalaman(P)}</aside></div>`;
+      <div><div class="f">Format dokumen</div>${formatHtml(P)}</div></div><aside class="contoh">${contohHalaman(P)}</aside></div>`;
   $('#pf-url').oninput = (e) => { P.url = e.target.value; };
-  bindFormat(el, P, () => kartuFormat(book));
-  $('#pf-save').onclick = async () => {
-    const url = rapikanUrl(P.url);
-    if (url && !/^(https?|file):\/\/./i.test(url)) return toast('Alamat aplikasi harus diawali http:// atau https://', true);
-    await call('books:update', book.id, { app_url: url });
-    // format yang baru dipilih dikirim utuh; kalau hanya saklarnya berubah cukup saklarnya
-    const f = P.src === 'salin' ? { salin: P.salin } : P.src === 'word' && P.word ? (P.word.bagian ? P.word : { opts: P.word.opts }) : null;
-    await call('format:set', book.id, f);
-    await loadBooks(); await buka('settings'); toast('Pengaturan proyek disimpan.');
-  };
+  bindFormat(el, P, () => { kartuFormat(book); segarBar(); });
+}
+
+// ---- satu tombol simpan untuk seluruh halaman, dan peringatan kalau pindah sebelum disimpan ----
+const isiForm = () => ({ user_name: $('#s-name').value.trim() || 'Pengguna', ai_mode: $('#s-mode').value, ollama_url: $('#s-url').value.trim(), ollama_model: $('#s-model').value.trim(), browser: $('#s-browser').value, ...Object.fromEntries($$('[data-sw]').map((b) => [b.dataset.sw, b.classList.contains('on') ? '1' : '0'])) });
+function sidikPengaturan() {
+  const P = S.pf;
+  return JSON.stringify([isiForm(), P && P.src ? [rapikanUrl(P.url), P.src, P.src === 'word' && P.word ? [P.word.name, P.word.opts, !!P.word.bagian] : 0, P.src === 'salin' ? P.salin : 0] : 0]);
+}
+const adaPerubahan = () => S.view === 'settings' && !!S.awal && !!$('#s-name') && sidikPengaturan() !== S.awal;
+function segarBar() {
+  if (!$('#s-bar')) return;
+  const x = adaPerubahan();
+  $('#s-bar').classList.toggle('ada', x); $('#s-ket').textContent = x ? 'Ada perubahan yang belum disimpan.' : 'Semua perubahan sudah disimpan.';
+  $('#s-save').disabled = !x; $('#s-batal').hidden = !x;
+}
+async function bolehPindah() {
+  if (!adaPerubahan()) return true;
+  const r = await new Promise((selesai) => {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Simpan perubahan dulu?"><h3>Simpan perubahan dulu?</h3><p class="muted">Ada pengaturan yang sudah kamu ubah tapi belum disimpan.</p>
+      <div class="acts"><button class="btn" id="g-batal">Tetap di sini</button><button class="btn" id="g-buang">Jangan simpan</button><button class="btn pri" id="g-simpan">Simpan</button></div></div></div>`;
+    for (const k of ['batal', 'buang', 'simpan']) $('#g-' + k).onclick = () => { root.innerHTML = ''; selesai(k); };
+    $('#g-simpan').focus();
+  });
+  if (r === 'simpan') return simpanPengaturan();
+  if (r === 'buang') S.awal = null;
+  return r === 'buang';
+}
+// Alamat Ollama yang sudah dirapikan, atau '' kalau tidak masuk akal. Yang diterima: localhost, IP, nama
+// berdomain (server.kantor.lan), atau nama komputer yang ditulis dengan portnya (server:11434).
+function alamatOllama(teks) {
+  const t = rapikanUrl(teks || ''); if (!t) return 'http://127.0.0.1:11434';
+  if (/\s/.test(t)) return '';
+  try {
+    const u = new URL(t);
+    if (!/^https?:$/.test(u.protocol) || u.username || u.search || u.hash) return '';
+    if (!u.port && u.hostname !== 'localhost' && !u.hostname.startsWith('[') && !/[^.]\.[^.]/.test(u.hostname)) return '';
+    return (u.origin + u.pathname).replace(/\/+$/, '');
+  } catch (_) { return ''; }
+}
+const CONTOH_OLLAMA = 'Alamat Ollama tidak dikenali. Contoh yang benar: http://127.0.0.1:11434';
+async function muatPengaturan() {
+  const y = $('#view').scrollTop;
+  await loadBooks(); S.pf = S.inProject ? { src: null, cur: await call('format:get', S.bookId) } : null;
+  render(); $('#view').scrollTop = y;
+}
+// Semua isian diperiksa dulu, baru disimpan. true kalau tersimpan.
+async function simpanPengaturan() {
+  const f = isiForm(); const P = S.pf; let url = '';
+  const salah = (id, pesan) => { toast(pesan, true); const e = $(id); if (e) { e.scrollIntoView({ block: 'center' }); e.focus(); } return false; };
+  if (P) {
+    url = rapikanUrl(P.url);
+    if (url && !/^(https?|file):\/\/./i.test(url)) return salah('#pf-url', 'Alamat aplikasi harus diawali http:// atau https://');
+    if (P.src === 'word' && !P.word) return salah('#f-pick', 'File Word belum dipilih. Pilih filenya dulu, atau kembali ke Format Juknisia.');
+  }
+  f.ollama_url = alamatOllama(f.ollama_url); if (!f.ollama_url) return salah('#s-url', CONTOH_OLLAMA);
+  f.ollama_model ||= S.settings.ollama_model;
+  if (P && P.cur && P.src !== 'word') {
+    const ganti = P.src === 'salin' ? 'format dari proyek lain' : 'Format Juknisia';
+    if (!(await confirmBox('Lepas template Word?', `“${P.cur.name}” tidak dipakai lagi di proyek ini dan diganti ${ganti}. File aslinya di laptopmu tidak terhapus, tapi harus dipilih ulang kalau mau dipakai lagi.`, 'Ya, ganti'))) return false;
+  }
+  try {
+    S.settings = await call('settings:set', f);
+    if (P) {
+      await call('books:update', S.bookId, { app_url: url });
+      // format yang baru dipilih dikirim utuh; kalau hanya saklarnya berubah cukup saklarnya
+      await call('format:set', S.bookId, P.src === 'salin' ? { salin: P.salin } : P.src === 'word' ? (P.word.bagian ? P.word : { opts: P.word.opts }) : null);
+    }
+    S.info = await call('app:info'); S.awal = null; await muatPengaturan();
+  } catch (_) { return false; }   // pesan salahnya sudah tampil
+  toast('Pengaturan disimpan.');
+  return true;
 }
 
 // ---- pilihan model Ollama (daftar diambil dari model yang sudah terpasang) ----
@@ -1405,22 +1478,18 @@ function bindModelPicker() {
   sync();
 }
 async function loadModels() {
-  const ai = $('#s-ai'); if (ai) ai.textContent = 'Mengecek Ollama…';
+  const ai = $('#s-ai'); const url = alamatOllama($('#s-url') ? $('#s-url').value : S.settings.ollama_url);
+  if (!url) { if (ai) ai.textContent = CONTOH_OLLAMA; return; }
+  if (ai) ai.textContent = 'Mengecek Ollama…';
   let r;
-  try { r = await call('ai:check'); } catch (_) { r = { ok: false, models: [], modelInfo: [], message: 'Gagal mengecek Ollama.' }; }
+  try { r = await call('ai:check', { ollama_url: url, ollama_model: $('#s-model') ? $('#s-model').value.trim() : '' }); } catch (_) { r = { ok: false, models: [], modelInfo: [], message: 'Gagal mengecek Ollama.' }; }
   S.models = r;
   S.aiStatus = r.message;
-  if (S.view !== 'settings') return;
-  const cur = ($('#s-model') && $('#s-model').value.trim()) || S.settings.ollama_model;
-  $('#s-model-wrap').innerHTML = modelPicker(cur);
+  if (S.view !== 'settings' || !$('#s-model')) return;
+  $('#s-model-wrap').innerHTML = modelPicker($('#s-model').value.trim() || S.settings.ollama_model);
   bindModelPicker();
-  $('#s-ai').textContent = S.aiStatus;
-}
-async function saveSettings(notify) {
-  const sw = {}; $$('[data-sw]').forEach((b) => (sw[b.dataset.sw] = b.classList.contains('on') ? '1' : '0'));
-  S.settings = await call('settings:set', { user_name: $('#s-name').value.trim() || 'Pengguna', ai_mode: $('#s-mode').value, ollama_url: $('#s-url').value.trim(), ollama_model: $('#s-model').value.trim(), browser: $('#s-browser').value, ...sw });
-  S.info = await call('app:info');
-  if (notify) { toast('Pengaturan disimpan.'); render(); }
+  $('#s-ai').textContent = S.aiStatus + (url !== S.settings.ollama_url.replace(/\/+$/, '') ? ' Alamat ini baru dicek, belum disimpan.' : '');
+  segarBar();
 }
 
 // =====================================================================
@@ -1435,6 +1504,12 @@ async function init() {
   for (const ev of ['dragover', 'drop']) window.addEventListener(ev, (e) => { if ([...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files')) e.preventDefault(); });
   document.body.classList.toggle('mac', S.info.platform === 'darwin');
   $('#logo').onclick = () => buka('home');
+  // menutup jendela saat ada pengaturan yang belum disimpan: tanya dulu
+  window.addEventListener('beforeunload', (e) => {
+    if (!adaPerubahan()) return;
+    e.preventDefault(); e.returnValue = '';
+    bolehPindah().then((ya) => { if (ya) window.close(); });
+  });
   // Ctrl + / Ctrl - mengubah ukuran tampilan, Ctrl 0 kembali ke otomatis
   window.addEventListener('keydown', async (e) => {
     const arah = { '+': 1, '=': 1, '-': -1, _: -1, 0: 0 }[e.key];

@@ -141,8 +141,8 @@ h2.sub { font-size: 18px; } .grid-p { display: grid; grid-template-columns: repe
 .tr.l1 { font-weight: 700; padding-left: 8px; }
 .tr.l2 { font-weight: 600; padding-left: 22px; color: #475467; }
 .tr.l3 { padding-left: 50px; cursor: pointer; min-height: 48px; font-weight: 500; }
-.tr.l3:hover { background: var(--soft); }
-.tr.l3.sel { background: var(--gs); color: var(--g2); font-weight: 600; }
+.tr.l2 { cursor: pointer; } .tr.l2:hover, .tr.l3:hover { background: var(--soft); }
+.tr.l2.sel, .tr.l3.sel { background: var(--gs); color: var(--g2); font-weight: 600; }
 .tr .car { width: 18px; color: var(--mut); font-size: 11px; cursor: pointer; transition: transform .15s; display: inline-block; text-align: center; }
 .tr .car.closed { transform: rotate(-90deg); }
 .add-row { display: flex; gap: 14px; padding: 2px 0 6px 50px; }
@@ -282,3 +282,7 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 .rk { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
 .rk:first-of-type { margin-top: 12px; }
 @media (max-width: 1240px) { .ed { grid-template-columns: 240px minmax(0, 1fr) 300px; } .baru-p .dua { margin: 0; } .sb .w { width: 118px; } .hero > img { right: 28px; } }
+/* pengaturan: satu bar simpan yang selalu terlihat */
+.atur-p { max-width: 1320px; margin: 0 auto; }
+.simpan-bar { position: sticky; bottom: -32px; margin-top: 18px; padding: 14px 0; display: flex; align-items: center; justify-content: flex-end; gap: 12px; background: var(--bg); border-top: 1px solid var(--line); z-index: 5; } .simpan-bar span { flex: 1; color: var(--mut); font-size: 13px; } .simpan-bar.ada span { color: #93370D; font-weight: 600; }
+[hidden] { display: none !important; }

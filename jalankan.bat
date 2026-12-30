@@ -25,10 +25,9 @@ if "%PERLU_INSTALL%"=="1" (
   )
   echo ok > node_modules\.juknisia-deps-2
 )
-echo Menjalankan Juknisia... (jendela ini boleh dibiarkan)
-call npm start >> log-jalankan.txt 2>&1
-echo KODE_KELUAR=%errorlevel% >> log-jalankan.txt
-if not "%errorlevel%"=="0" (
-  echo Juknisia tertutup dengan error. Lihat log-jalankan.txt dan log-app.txt
+rem Aplikasi dibuka sebagai jendela sendiri, lalu terminal ini menutup. Shortcut di Desktop dibuat oleh aplikasinya.
+start "" "%CD%\node_modules\electron\dist\electron.exe" "%CD%"
+if errorlevel 1 (
+  echo Juknisia gagal dibuka. Lihat log-jalankan.txt dan log-app.txt
   pause
 )

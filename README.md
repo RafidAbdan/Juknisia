@@ -12,9 +12,9 @@ Semua berjalan di laptop sendiri. Database, screenshot, dan profil browser tidak
 
 ## 2. Cara menjalankan
 
-**Windows (paling mudah):** klik dua kali `Juknisia.vbs`.
-- Pertama kali dibuka, dependensi dipasang otomatis lewat `jalankan.bat` (butuh internet sebentar).
-- Setelah itu Juknisia terbuka tanpa jendela terminal, dan shortcut **Juknisia** dibuat di Desktop dan Start Menu.
+**Windows (paling mudah):** klik dua kali `jalankan.bat`.
+- Pertama kali dibuka, dependensi dipasang otomatis (butuh internet sebentar).
+- Setelah itu Juknisia terbuka dan jendela terminalnya menutup sendiri. Shortcut **Juknisia** dibuat di Desktop dan Start Menu; berikutnya cukup buka dari sana.
 
 **Manual (semua OS):** buka terminal di folder ini, lalu:
 
@@ -40,11 +40,11 @@ Lalu buka **Pengaturan → Cek koneksi & muat daftar model** dan pilih modelnya 
    2.1.1 Attendance Data
    2.1.2 Manual Adjustment
    ```
-2. Pilih satu **bagian** (anak sub bab), misal *Manual Adjustment*, lalu klik **Rekam bagian ini**.
+2. Pilih satu **bagian** (2.1.2), misal *Manual Adjustment*, lalu klik **Rekam bagian ini**. Sub bab (2.1) juga bisa direkam langsung; di dokumen isinya muncul di bawah judul sub bab, sebelum bagian-bagiannya.
 3. Klik **Pakai situs demo** → **Mulai rekam**. Browser terbuka.
 4. Login (username & password bebas), lalu klik **+ New Request**, isi formulir, klik **Request**.
    Setiap pindah fitur, klik **+ Bagian baru** di bar kontrol bawah browser supaya jadi poin a, b, c.
-5. Klik **Selesai**. Tentukan tombol mana yang **Foto saja** dan mana yang **Klik otomatis**, lalu masukkan password sekali (tidak disimpan).
+5. Klik **Selesai**. Masukkan password sekali kalau rekamannya berisi login (tidak disimpan).
 6. Juknisia memutar ulang rekaman di browser bersih, mengambil screenshot dengan kotak merah, menyamarkan email/nomor HP/nominal/NIK, dan menulis kalimatnya.
 7. Di **editor**, rapikan kalimat & caption (tombol **Perpanjang dengan AI lokal** merangkum isian formulir jadi satu paragraf), sembunyikan salah klik (matikan juga “Jalankan langkah ini” di tab Replay), tambah blur, lalu **Tandai final**.
 8. **Ekspor** → pilih Word atau PDF → ekspor. Dokumen otomatis diberi sampul Juknisia.
@@ -121,5 +121,5 @@ test/                     tes otomatis inti & UI
 
 - Rekaman hanya mencatat klik, isi kolom, dropdown, dan centang. Drag & drop, upload file, dan iframe belum didukung; untuk langkah seperti itu pakai **Tambah manual** lalu **Ganti gambar**.
 - Hanya satu tab browser per rekaman.
-- Belum ada installer (.exe); aplikasi dijalankan lewat `Juknisia.vbs` atau shortcut di Desktop.
+- Belum ada installer (.exe); aplikasi dijalankan lewat `jalankan.bat` atau shortcut di Desktop.
 - Daftar isi di Word perlu di-update sekali (klik kanan → Update Field) setelah file dibuka.

@@ -53,7 +53,7 @@ async function exportDocx({ db, bookId, scope, filePath, userName, watermark = t
     } else if (it.kind === 'sub') {
       children.push(judul(2, `${G.nomorLabel(2, it.number)} ${it.title}`));
     } else if (it.kind === 'part') {
-      children.push(judul(3, `${G.nomorLabel(3, it.number)} ${it.title}`));
+      if (!it.lanjutan) children.push(judul(3, `${G.nomorLabel(3, it.number)} ${it.title}`));
       if (it.intro) children.push(p(it.intro));
       if (!it.groups.length) children.push(p('(Bagian ini belum direkam.)', { color: '999999' }));
       for (const g of it.groups) {

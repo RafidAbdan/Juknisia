@@ -22,7 +22,7 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
     const keep = new Set();
     const byId = Object.fromEntries(tree.map((n) => [n.id, n]));
     for (const n of tree) {
-      if (n.level === 3 && n.status === 'final') {
+      if (n.bagian && n.status === 'final') {
         let cur = n;
         while (cur) { keep.add(cur.id); cur = cur.parent_id ? byId[cur.parent_id] : null; }
       }
@@ -38,9 +38,13 @@ function buildDocModel(db, bookId, scope = { type: 'all' }) {
   for (const n of tree) {
     if (!allowed.has(n.id)) continue;
     if (n.level === 1) { items.push({ kind: 'bab', number: n.number, label: n.label, title: n.title, babIndex: n.bab_index }); continue; }
-    if (n.level === 2) { items.push({ kind: 'sub', number: n.number, title: n.title }); continue; }
+    if (n.level === 2) {
+      items.push({ kind: 'sub', number: n.number, title: n.title });
+      // sub bab yang direkam langsung: isinya ditaruh di bawah judul sub bab, sebelum bagian-bagiannya
+      if (!n.recording || (scope.type === 'final' && n.status !== 'final')) { if (n.bagian) { stats.parts++; stats.drafts++; } continue; }
+    }
 
-    const part = { kind: 'part', number: n.number, title: n.title, intro: n.intro || '', status: n.status, groups: [] };
+    const part = { kind: 'part', lanjutan: n.level === 2, number: n.number, title: n.title, intro: n.intro || '', status: n.status, groups: [] };
     stats.parts++;
     if (n.status !== 'final') stats.drafts++;
     const rec = n.recording;

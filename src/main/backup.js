@@ -15,7 +15,7 @@ const adaBlur = (s) => !!(s.redactions && s.redactions.length);
 function ringkas(db, bookId) {
   const out = { isian: 0, tanpaBlur: 0, belumDicek: 0 };
   for (const n of db.getTree(bookId)) {
-    if (n.level !== 3 || !n.recording) continue;
+    if (!n.recording) continue;
     for (const s of db.listSteps(n.recording.id)) {
       if (s.value && (s.type === 'fill' || s.type === 'select')) out.isian++;
       if (adaBlur(s) && ada(s.shot_path) && !ada(s.rendered_path)) out.tanpaBlur++;
@@ -34,7 +34,7 @@ function exportBook(db, bookId, F = null) {
   let imgNo = 0;
   const recordings = [];
   for (const n of nodes) {
-    if (n.level !== 3) continue;
+    if (n.level === 1) continue;
     const r = db.latestRecording(n.id);
     if (!r) continue;
     const steps = db.listSteps(r.id).map((s) => {

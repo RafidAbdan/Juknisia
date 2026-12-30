@@ -368,6 +368,30 @@ tes(24, 'bar kontrol rekam muncul di situs berpengaman ketat (seperti Google dan
 });
 
 // ---------------------------------------------------------------- 20
+tes(25, 'sub bab direkam langsung: status, nomor gambar, ekspor, cadangan', async () => {
+  const b = db.createBook('Sub'); const bab = db.addNode(b, null, 1, 'Satu'); const s1 = db.addNode(b, bab, 2, 'Persiapan'); const k1 = db.addNode(b, s1, 3, 'Browser'); const s2 = db.addNode(b, bab, 2, 'Kosong');
+  const pohon = () => db.getTree(b).map((n) => [n.number, !!n.bagian, n.status]);
+  same(pohon(), [['1', false, null], ['1.1', false, null], ['1.1.1', true, 'belum'], ['1.2', true, 'belum']], 'sebelum direkam');
+  const png = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'assets', 'juknisia-ikon.png'));
+  const isi = (node, label) => rekaman('http://x/', [{ ...L.klik('a', label), text: 'Klik ' + label, shot_path: gambar(label + '.png', png) }], node);
+  isi(k1, 'Anak'); isi(s1, 'Induk'); db.updateNode(s1, { intro: 'Pembuka sub.' });
+  same(pohon().map((x) => x[2]), [null, 'draf', 'draf', 'belum'], 'sesudah direkam');
+  const { buildDocModel } = require('../src/main/docmodel');
+  const ring = (sc) => buildDocModel(db, b, sc).items.map((i) => i.kind + ' ' + i.number + (i.groups ? ' ' + i.groups.flatMap((g) => g.steps.map((x) => x.figNo + ' ' + x.text)).join() : ''));
+  same(ring(), ['bab 1', 'sub 1.1', 'part 1.1 1.1 Klik Induk', 'part 1.1.1 1.2 Klik Anak', 'sub 1.2'], 'susunan dokumen');
+  db.updateNode(k1, { is_final: 1 });
+  same(ring({ type: 'final' }), ['bab 1', 'sub 1.1', 'part 1.1.1 1.1 Klik Anak'], 'hanya final: isi sub bab yang masih draf tidak ikut');
+  db.updateNode(s1, { is_final: 1 }); ok(ring({ type: 'final' }).length === 4, 'sub bab final ikut');
+  const { buildPdfHtml } = require('../src/main/export-html');
+  const h = buildPdfHtml({ db, bookId: b, scope: { type: 'all' }, userName: 'x' }).html;
+  ok(h.split('Persiapan').length === 3 && h.includes('Pembuka sub.'), 'judul sub bab cukup sekali di daftar isi dan sekali di isi');
+  const f = path.join(dir, 'sub.docx'); await exportDocx({ db, bookId: b, scope: { type: 'all' }, filePath: f, toc: false });
+  const xml = Buffer.from(require('fflate').unzipSync(fs.readFileSync(f))['word/document.xml']).toString('utf8');
+  ok(xml.split('Persiapan').length === 2 && xml.indexOf('Klik Induk') > 0 && xml.indexOf('Klik Induk') < xml.indexOf('Klik Anak'), 'isi Word');
+  const { exportBook, importBook } = require('../src/main/backup');
+  const baru = importBook(db, JSON.parse(JSON.stringify(exportBook(db, b))), path.join(dir, 'shots'));
+  same(db.getTree(baru).map((n) => n.step_count), [0, 1, 1, 0], 'cadangan membawa rekaman sub bab');
+});
 tes(20, 'versi Node.js di README sesuai kebutuhan Electron', () => {
   const butuh = require('electron/package.json').engines.node.match(/(\d+)\.(\d+)/).slice(1).map(Number);
   const m = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').match(/Node\.js (\d+)(?:\.(\d+))?/);

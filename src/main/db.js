@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   book_id INTEGER NOT NULL,
   parent_id INTEGER,
-  level INTEGER NOT NULL,          -- 1 = BAB, 2 = sub bab, 3 = bagian (yang direkam)
+  level INTEGER NOT NULL,          -- 1 = BAB, 2 = sub bab, 3 = bagian. Yang bisa direkam: sub bab dan bagian
   title TEXT NOT NULL,
   intro TEXT DEFAULT '',
   sort INTEGER DEFAULT 0,
@@ -78,8 +78,9 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `;
 
+function namaAkun() { try { const n = require('os').userInfo().username; return n ? n[0].toUpperCase() + n.slice(1) : 'Pengguna'; } catch (_) { return 'Pengguna'; } }
 const DEFAULT_SETTINGS = {
-  user_name: 'Rafid',
+  user_name: namaAkun(),      // bawaan: nama akun komputer ini, bisa diganti di Pengaturan
   ollama_url: 'http://127.0.0.1:11434',
   ollama_model: 'qwen2.5:7b',
   ai_mode: 'auto',            // auto = coba Ollama, kalau gagal pakai template | template = tanpa AI
@@ -207,7 +208,7 @@ function openBook(id) { run("UPDATE books SET opened_at = datetime('now','localt
 // ringkasan tiap proyek untuk dashboard
 function bookSummaries() {
   return listBooks().map((b) => {
-    const parts = getTree(b.id).filter((n) => n.level === 3);
+    const parts = getTree(b.id).filter((n) => n.bagian);
     const cek = parts.reduce((k, n) => k + n.cek, 0);
     const jml = (st) => parts.filter((n) => n.status === st).length;
     return { ...b, parts: parts.length, final: jml('final'), belum: jml('belum'), update: jml('update') + jml('gagal'), cek };
@@ -300,17 +301,17 @@ function restoreNode(id) {
 function listTrashBooks() {
   const h = trashDays();
   return all(`SELECT *, ${SISA(h)} AS sisa FROM books WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`)
-    .map((b) => ({ ...b, parts: get('SELECT COUNT(*) AS c FROM nodes WHERE book_id = ? AND level = 3 AND deleted_at IS NULL', [b.id]).c }));
+    .map((b) => ({ ...b, parts: getTree(b.id).filter((n) => n.bagian).length }));
 }
 function listTrashNodes(bookId) {
   const h = trashDays();
   return all(`SELECT *, ${SISA(h)} AS sisa FROM nodes WHERE book_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`, [bookId]).map((n) => {
     const induk = n.parent_id ? get('SELECT title FROM nodes WHERE id = ?', [n.parent_id]) : null;
-    const rec = n.level === 3 ? latestRecording(n.id) : null;
+    const rec = n.level > 1 ? latestRecording(n.id) : null;
     return {
       ...n, induk: induk ? induk.title : '',
-      isi: n.level === 3 ? (rec ? get("SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0 AND deleted = 0", [rec.id]).c : 0)
-        : get('SELECT COUNT(*) AS c FROM nodes WHERE parent_id = ? AND deleted_at IS NULL', [n.id]).c
+      isi: get('SELECT COUNT(*) AS c FROM nodes WHERE parent_id = ? AND deleted_at IS NULL', [n.id]).c,
+      langkah: rec ? get("SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0 AND deleted = 0", [rec.id]).c : 0
     };
   });
 }
@@ -396,7 +397,7 @@ function resetStuck() {
 }
 
 function nodeStatus(n) {
-  if (n.level !== 3) return null;
+  if (n.level === 1) return null;
   const rec = latestRecording(n.id);
   if (!rec) return 'belum';
   if (rec.status === 'failed') return 'gagal';
@@ -418,14 +419,17 @@ function getTree(bookId) {
     (byParent[parentId] || []).forEach((n, i) => {
       const k = i + 1;
       const number = n.level === 1 ? String(k) : `${prefix}.${k}`;
-      const rec = n.level === 3 ? latestRecording(n.id) : null;
+      const rec = n.level > 1 ? latestRecording(n.id) : null;
+      // yang dihitung sebagai bagian buku: semua bagian, dan sub bab yang direkam langsung atau belum punya bagian
+      const bagian = n.level === 3 || (n.level === 2 && (!!rec || !(byParent[n.id] || []).length));
       const stepCount = rec ? get(`SELECT COUNT(*) AS c FROM steps WHERE recording_id = ? AND type != 'section' AND hidden = 0 AND deleted = 0`, [rec.id]).c : 0;
       out.push({
         ...n,
         number,
         label: n.level === 1 ? `BAB ${ROMAN[k] || k}` : number,
         bab_index: n.level === 1 ? k : null,
-        status: nodeStatus(n),
+        bagian,
+        status: bagian ? nodeStatus(n) : null,
         recording: rec,
         pending: rec ? pendingRecording(n.id) : null,
         step_count: stepCount,

@@ -195,13 +195,18 @@ tes(23, 'ukuran tampilan menyesuaikan layar, bisa diatur, dan tidak mengubah has
   const { win } = h; const atur = (w, t) => h.app.evaluate(({ BrowserWindow }, [w, t]) => { const x = BrowserWindow.getAllWindows().find((y) => y.isVisible()); x.setMinimumSize(400, 300); x.setContentSize(w, t); }, [w, t]);
   const persen = () => h.app.evaluate(({ BrowserWindow }) => Math.round(BrowserWindow.getAllWindows().find((y) => y.isVisible()).webContents.getZoomFactor() * 100));
   const tunggu = async (n) => { for (let i = 0; i < 40; i++) { if (await persen() === n) return; await win.waitForTimeout(100); } throw new Error(`ukuran ${await persen()}%, seharusnya ${n}%`); };
-  await atur(1280, 735); await tunggu(82); await win.waitForTimeout(400);
+  await atur(1280, 735); await tunggu(78); await win.waitForTimeout(400);
   ok(await win.evaluate(() => window.innerWidth) >= 1540, 'ruang tampilan bertambah'); await win.click('[data-nav=home]'); await foto(h, 'z1-dashboard'); await win.click('#h-new'); await win.waitForSelector('#wf'); await foto(h, 'z2-proyek-baru');
   const d = await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }]); const id = (await h.call('books:list'))[0].id;
   const sampul = async (n) => { const f = path.join(h.ud, n); await h.simpanKe(f); await h.call('export:run', { bookId: id, format: 'docx', scope: { type: 'all' }, watermark: true, toc: true }); const z = require('../src/main/zip').bacaZip(fs.readFileSync(f)); return Math.max(...Object.keys(z).filter((k) => /media\/.*png$/.test(k)).map((k) => z[k].readUInt32BE(16))); };
   const kecil = await sampul('a.docx'); await h.call('ui:zoom', '100'); await tunggu(100); ok(kecil === await sampul('b.docx') && kecil > 1000, 'lebar sampul berubah: ' + kecil);
-  await win.keyboard.press('Control+-'); await tunggu(90); await win.keyboard.press('Control+0'); await tunggu(82);
-  ok((await h.call('settings:get')).zoom === 'auto', 'kembali otomatis'); ok(d.rec, 'rekaman uji ada');
+  await win.keyboard.press('Control+-'); await tunggu(90); await win.keyboard.press('Control+0'); await tunggu(78);
+  ok((await h.call('settings:get')).zoom === 'auto', 'kembali otomatis');
+  // title bar: petunjuk lokasi bisa diklik
+  const jejak = () => win.locator('#jejak').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
+  ok(await jejak() === 'Proyek / Proyek baru', 'jejak: ' + await jejak()); await win.click('#jejak [data-ke=home]'); await win.waitForSelector('.proyek');
+  await win.click('.proyek h3'); await win.waitForSelector('.tree'); await win.click('[data-nav=export]'); await win.waitForSelector('#x-go'); ok(/^Proyek \/ Manual Book Modul HR \/ Ekspor$/.test(await jejak()), 'jejak: ' + await jejak()); await foto(h, 'z3-bar');
+  await win.click('#jejak [data-ke=book]'); await win.waitForSelector('.tree'); ok(d.rec, 'rekaman uji ada');
 }));
 tes(21, 'ekspor dikunci sampai posisi blur dicek, dan tombolnya langsung membuka langkah itu', denganApp(async (h) => {
   const { win } = h; await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }, { type: 'click', label: 'Cari', gambar: 1, redactions: BLUR, blur_check: 1 }]); await h.segarkan(); await foto(h, 'p8-buku');

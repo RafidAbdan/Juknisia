@@ -175,6 +175,17 @@ async function openProject(id) {
   go('book');
 }
 
+// petunjuk lokasi di title bar: Proyek / nama buku / layar atau bagian yang sedang dibuka
+function jejak() {
+  const buku = S.inProject && S.books.find((b) => b.id === S.bookId);
+  const bagian = (id) => { const n = byId(id); return n ? `${n.number} ${n.title}` : ''; };
+  const L = [['Proyek', 'home']];
+  if (buku) L.push([buku.title, 'book']);
+  const layar = { new: 'Proyek baru', trash: 'Sampah', settings: 'Pengaturan', recs: 'Rekaman', export: 'Ekspor', plan: 'Pilih tombol', editor: S.ed && bagian(S.ed.nodeId), record: S.rec && `Merekam ${bagian(S.rec.nodeId)}`, process: 'Memutar ulang' }[S.view];
+  if (layar) L.push([layar]);
+  return L;
+}
+
 function renderChrome() {
   const locked = terkunci();
   document.body.classList.toggle('penuh', PENUH.includes(S.view));
@@ -184,6 +195,9 @@ function renderChrome() {
   const active = S.view === 'record' || S.view === 'process' ? 'recs' : S.view;
   $('#nav').innerHTML = PENUH.includes(S.view) ? '' : nav.map(([k, l, i]) => `<button data-nav="${k}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''} ${locked ? 'disabled' : ''}>${ik(i)}${l}</button>`).join('');
   $('#logo').disabled = locked;
+  const J = jejak();
+  $('#jejak').innerHTML = J.map(([t, ke], i) => (i === J.length - 1 ? `<b aria-current="page"><span>${esc(t)}</span></b>` : `<button data-ke="${ke}" ${locked ? 'disabled' : ''}><span>${esc(t)}</span></button><i>/</i>`)).join('');
+  $$('#jejak [data-ke]').forEach((b) => (b.onclick = () => buka(b.dataset.ke)));
   const aman = S.settings.safe_replay !== '0';
   $('#side-foot').className = 'side-foot' + (aman ? '' : ' mati');
   $('#side-foot').innerHTML = `<b>Mode aman ${aman ? 'menyala' : 'mati'}</b><span>Data tetap di laptop ini</span>`;
@@ -1457,6 +1471,7 @@ async function init() {
   S.dash = await call('books:dash');
   // file yang dijatuhkan di luar kotak unggah tidak boleh membuka halaman lain
   for (const ev of ['dragover', 'drop']) window.addEventListener(ev, (e) => { if ([...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files')) e.preventDefault(); });
+  document.body.classList.toggle('mac', S.info.platform === 'darwin');
   $('#logo').onclick = () => buka('home');
   // Ctrl + / Ctrl - mengubah ukuran tampilan, Ctrl 0 kembali ke otomatis
   window.addEventListener('keydown', async (e) => {

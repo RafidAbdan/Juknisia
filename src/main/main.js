@@ -126,13 +126,17 @@ function send(channel, payload) {
 const UKURAN = [70, 75, 80, 85, 90, 100, 110, 125];
 function ukuranOtomatis() {
   const { width, height } = win.getContentBounds();
-  return Math.round(Math.min(1, Math.max(0.7, Math.min(width / 1440, height / 900))) * 100);
+  return Math.round(Math.min(1, Math.max(0.7, Math.min(width / 1440, height / (900 + TINGGI_BAR)))) * 100);
 }
+const TINGGI_BAR = 44;   // sama dengan .tb-app di styles.css
+const BAR = (zoom) => ({ color: '#FFFFFF', symbolColor: '#344054', height: Math.round(TINGGI_BAR * zoom) - 1 });
 function terapkanUkuran() {
   if (!win || win.isDestroyed()) return 100;
   const pilih = +db.getSettings().zoom;
   const persen = UKURAN.includes(pilih) ? pilih : ukuranOtomatis();
   win.webContents.setZoomFactor(persen / 100);
+  // tinggi tombol jendela mengikuti tinggi bar yang ikut membesar/mengecil
+  if (process.platform !== 'darwin') win.setTitleBarOverlay(BAR(persen / 100));
   return persen;
 }
 function ubahUkuran(arah) {
@@ -151,6 +155,9 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     title: 'Juknisia',
+    // title bar digambar aplikasi (src/renderer/index.html), tombol jendela tetap milik sistem
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? {} : { titleBarOverlay: BAR(1) }),
     backgroundColor: '#F6F7F9',
     show: false,
     webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
@@ -230,7 +237,7 @@ const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...args) => {
 // ---------- umum ----------
 handle('app:info', () => ({
   browser: browserInfo(),
-  dataDir: DATA(),
+  platform: process.platform, dataDir: DATA(),
   demoUrl: pathToFileURL(path.join(__dirname, '..', '..', 'demo', 'sinersia', 'login.html')).href,
   version: app.getVersion()
 }));

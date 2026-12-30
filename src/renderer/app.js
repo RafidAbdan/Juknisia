@@ -671,7 +671,7 @@ function viewRecordings(v) {
   const rows = partsOf(S.tree).filter((n) => n.recording);
   v.innerHTML = `<div class="page-head"><div class="t"><h1>Rekaman</h1><p>Semua bagian yang sudah direkam di buku ini. Klik satu baris untuk membuka editornya.</p></div></div>
   <section class="card">${rows.length ? `<table class="list"><tr><th>Bagian</th><th>Langkah</th><th>Direkam</th><th>Status</th><th></th></tr>
-    ${rows.map((n) => `<tr class="click" data-open="${n.id}"><td><b>${esc(n.number)}</b> ${esc(n.title)}</td><td>${n.step_count || 0}</td><td class="muted">${fmtDate(n.recording.created_at)}</td><td><span class="pill p-${n.status}">${STATUS_LABEL[n.status]}</span></td><td style="text-align:right"><button class="btn sm" data-rerec="${n.id}">Rekam ulang</button></td></tr>`).join('')}</table>`
+    ${rows.map((n) => `<tr class="click" data-open="${n.id}"><td><b>${esc(n.number)}</b> ${esc(n.title)}</td><td>${n.step_count || 0}</td><td class="muted utuh">${fmtDate(n.recording.created_at)}</td><td><span class="pill p-${n.status}">${STATUS_LABEL[n.status]}</span></td><td style="text-align:right"><button class="btn sm" data-rerec="${n.id}">Rekam ulang</button></td></tr>`).join('')}</table>`
     : '<div class="empty"><h3>Belum ada rekaman</h3><p class="muted">Pilih satu sub bab atau bagian di Buku panduan lalu klik Rekam.</p></div>'}</section>`;
   $$('[data-open]', v).forEach((r) => (r.onclick = (e) => { if (e.target.closest('[data-rerec]')) return; openEditor(+r.dataset.open); }));
   $$('[data-rerec]', v).forEach((b) => (b.onclick = () => startRecording(+b.dataset.rerec)));
@@ -921,7 +921,7 @@ function viewEditor(v) {
   v.innerHTML = `
   <header class="bar ed-head">
     <button class="kotak" data-nav="book" aria-label="Kembali ke buku panduan">${ik('kembali')}</button>
-    <div class="t"><small>${bab ? esc(bab.label) : ''}${sub && sub.level === 2 ? `, ${esc(sub.number)} ${esc(sub.title)}` : ''}</small><h1>${esc(n.number)} ${esc(n.title)} <span class="pill p-${S.ed.pending ? 'update' : n.status}">${S.ed.pending ? 'Rekaman baru, belum dipakai' : STATUS_LABEL[n.status]}</span></h1></div>
+    <div class="t"><small>${bab ? esc(bab.label) : ''}${sub && sub.level === 2 ? `, ${esc(sub.number)} ${esc(sub.title)}` : ''}</small><h1 title="${esc(n.number)} ${esc(n.title)}"><span class="satu">${esc(n.number)} ${esc(n.title)}</span> <span class="pill p-${S.ed.pending ? 'update' : n.status}">${S.ed.pending ? 'Rekaman baru, belum dipakai' : STATUS_LABEL[n.status]}</span></h1></div>
     <button class="link" id="e-ai">Tulis ulang teks</button>
     <button class="btn ${S.ed.pending ? 'pri' : ''}" id="e-replay">${S.ed.pending ? 'Coba putar ulang lagi' : 'Perbarui gambar'}</button>
     ${S.ed.pending ? '' : `<button class="btn pri" id="e-final">${n.is_final ? 'Batalkan final' : 'Tandai final'}</button>`}
@@ -1225,7 +1225,7 @@ function viewExport(v) {
     <section class="card pad-k"><div><h2>Cadangan buku</h2><p>Satu file .juknisia. Isian formulir ikut tersimpan, kata sandi tidak.</p></div><div class="row"><button class="btn" id="bk-save">Simpan</button><button class="link" id="bk-load">Pulihkan</button></div></section>
   </div>
   <section class="card" id="upd-card" style="margin-top:14px" ${S.upd ? '' : 'hidden'}></section>
-  ${E.history.length ? `<section class="card" style="margin-top:14px"><div class="card-h">Riwayat ekspor</div><table class="hist"><tr><th>Waktu</th><th>Format</th><th>Cakupan</th><th>Oleh</th><th>File</th></tr>${E.history.map((h) => `<tr><td>${fmtDate(h.created_at)}</td><td>${esc(h.format)}</td><td>${esc(h.scope)}</td><td>${esc(h.exported_by)}</td><td class="small muted">${esc(h.file_path)}</td></tr>`).join('')}</table></section>` : ''}`;
+  ${E.history.length ? `<section class="card" style="margin-top:14px"><div class="card-h">Riwayat ekspor</div><table class="hist"><tr><th>Waktu</th><th>Format</th><th>Cakupan</th><th>Oleh</th><th>File</th></tr>${E.history.map((h) => `<tr><td class="utuh">${fmtDate(h.created_at)}</td><td>${esc(h.format)}</td><td class="utuh">${esc(h.scope)}</td><td>${esc(h.exported_by)}</td><td class="small muted">${esc(h.file_path)}</td></tr>`).join('')}</table></section>` : ''}`;
 
   $$('[data-fmt]').forEach((o) => (o.onclick = () => { E.format = o.dataset.fmt; E.result = null; render(); }));
   $('#x-scope').onchange = (e) => { const x = e.target.value; if (x === 'all' || x === 'final') E.scope = x; else { E.scope = 'bab'; E.babId = +x; } E.result = null; render(); };

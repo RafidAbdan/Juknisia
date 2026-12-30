@@ -8,7 +8,7 @@
     "start": "electron .",
     "setup": "npm install && npx playwright install chromium",
     "test:core": "node test/core.test.js && node test/proyek.test.js && node test/review.test.js",
-    "test:ui": "node test/ui.test.js && node test/review-ui.test.js"
+    "test:ui": "node test/ui.test.js && node test/review-ui.test.js && node test/presisi.test.js"
   },
   "author": "Rafid Abdan Syakur",
   "license": "UNLICENSED",

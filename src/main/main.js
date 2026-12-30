@@ -120,6 +120,29 @@ function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
+// Ukuran tampilan. Desainnya dibuat untuk ruang 1440 x 900; di layar yang lebih sempit (misalnya Windows
+// berskala 150%) tampilan otomatis dikecilkan supaya semuanya muat. Pengguna bisa memilih ukuran sendiri.
+// Jendela cetak dan blur memakai sesi "cetak" yang terpisah, jadi hasil ekspor tidak ikut mengecil.
+const UKURAN = [70, 75, 80, 85, 90, 100, 110, 125];
+function ukuranOtomatis() {
+  const { width, height } = win.getContentBounds();
+  return Math.round(Math.min(1, Math.max(0.7, Math.min(width / 1440, height / 900))) * 100);
+}
+function terapkanUkuran() {
+  if (!win || win.isDestroyed()) return 100;
+  const pilih = +db.getSettings().zoom;
+  const persen = UKURAN.includes(pilih) ? pilih : ukuranOtomatis();
+  win.webContents.setZoomFactor(persen / 100);
+  return persen;
+}
+function ubahUkuran(arah) {
+  const kini = Math.round(win.webContents.getZoomFactor() * 100);
+  const baru = arah === 0 ? 'auto' : arah > 0 ? UKURAN.find((u) => u > kini) : [...UKURAN].reverse().find((u) => u < kini);
+  if (!baru) return null;
+  const settings = db.setSettings({ zoom: String(baru) });
+  return { settings, persen: terapkanUkuran() };
+}
+
 function createWindow() {
   win = new BrowserWindow({
     icon: path.join(__dirname, '..', 'renderer', 'assets', process.platform === 'win32' ? 'juknisia-app.ico' : 'juknisia-ikon.png'),
@@ -139,6 +162,8 @@ function createWindow() {
   const bringFront = () => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
   win.once('ready-to-show', bringFront);
   win.webContents.once('did-finish-load', () => setTimeout(bringFront, 300));
+  win.webContents.on('did-finish-load', terapkanUkuran);
+  win.on('resize', terapkanUkuran);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
@@ -211,6 +236,8 @@ handle('app:info', () => ({
 }));
 handle('settings:get', () => db.getSettings());
 handle('settings:set', (obj) => db.setSettings(obj));
+handle('ui:zoomStep', (arah) => ubahUkuran(arah));
+handle('ui:zoom', (zoom) => { const settings = db.setSettings({ zoom: String(zoom) }); return { settings, persen: terapkanUkuran() }; });
 handle('ai:check', () => checkOllama(db.getSettings()));
 handle('shell:open', (p) => shell.openPath(p));
 handle('shell:show', (p) => shell.showItemInFolder(p));
@@ -521,7 +548,7 @@ handle('export:run', async ({ bookId, format, scope, watermark, toc }) => {
     try { coverPdf = await renderCoverPdf({ BrowserWindow, title: book.title, subtitle: book.subtitle }); } catch (e) { logErr('sampul PDF', e); }
     // render dua kali: pertama untuk mencari halaman tiap judul, kedua dengan nomor halaman di daftar isi
     const tmp = path.join(os.tmpdir(), `juknisia-${Date.now()}.html`);
-    const pw = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+    const pw = new BrowserWindow({ show: false, webPreferences: { offscreen: true, partition: 'cetak' } });
     const printOnce = async (pageNums) => {
       const part = buildPdfHtml({ db, bookId, scope, userName: st.user_name, watermark, withCover: !coverPdf, toc: toc !== false, pageNums, format: fmt });
       fs.writeFileSync(tmp, part.html, 'utf8');

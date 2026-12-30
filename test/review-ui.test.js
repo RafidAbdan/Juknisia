@@ -191,6 +191,18 @@ tes(22, 'daftar bab: diketik santai, atau diambil dari file lalu masih bisa diub
   await win.click('#wf button[type=submit]'); await win.waitForSelector('.tr.l3'); ok((await win.locator('.tr.l3 .t').allInnerTexts()).join() === '1.1.1 Data,1.1.2 Sick Leave', 'kerangka jadi: ' + await win.locator('.tr.l3 .t').allInnerTexts());
   await win.click('#b-import'); await win.fill('#db-teks', 'Bab 2 Payroll'); ok(/BAB II/.test(await win.locator('.hasil').innerText()), 'nomor melanjutkan bab yang ada'); await foto(h, 'q4-impor'); await win.click('#ik-ok'); await win.waitForFunction(() => /BAB II Payroll/.test(document.querySelector('#tree').innerText));
 }));
+tes(23, 'ukuran tampilan menyesuaikan layar, bisa diatur, dan tidak mengubah hasil ekspor', denganApp(async (h) => {
+  const { win } = h; const atur = (w, t) => h.app.evaluate(({ BrowserWindow }, [w, t]) => { const x = BrowserWindow.getAllWindows().find((y) => y.isVisible()); x.setMinimumSize(400, 300); x.setContentSize(w, t); }, [w, t]);
+  const persen = () => h.app.evaluate(({ BrowserWindow }) => Math.round(BrowserWindow.getAllWindows().find((y) => y.isVisible()).webContents.getZoomFactor() * 100));
+  const tunggu = async (n) => { for (let i = 0; i < 40; i++) { if (await persen() === n) return; await win.waitForTimeout(100); } throw new Error(`ukuran ${await persen()}%, seharusnya ${n}%`); };
+  await atur(1280, 735); await tunggu(82); await win.waitForTimeout(400);
+  ok(await win.evaluate(() => window.innerWidth) >= 1540, 'ruang tampilan bertambah'); await win.click('[data-nav=home]'); await foto(h, 'z1-dashboard'); await win.click('#h-new'); await win.waitForSelector('#wf'); await foto(h, 'z2-proyek-baru');
+  const d = await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }]); const id = (await h.call('books:list'))[0].id;
+  const sampul = async (n) => { const f = path.join(h.ud, n); await h.simpanKe(f); await h.call('export:run', { bookId: id, format: 'docx', scope: { type: 'all' }, watermark: true, toc: true }); const z = require('../src/main/zip').bacaZip(fs.readFileSync(f)); return Math.max(...Object.keys(z).filter((k) => /media\/.*png$/.test(k)).map((k) => z[k].readUInt32BE(16))); };
+  const kecil = await sampul('a.docx'); await h.call('ui:zoom', '100'); await tunggu(100); ok(kecil === await sampul('b.docx') && kecil > 1000, 'lebar sampul berubah: ' + kecil);
+  await win.keyboard.press('Control+-'); await tunggu(90); await win.keyboard.press('Control+0'); await tunggu(82);
+  ok((await h.call('settings:get')).zoom === 'auto', 'kembali otomatis'); ok(d.rec, 'rekaman uji ada');
+}));
 tes(21, 'ekspor dikunci sampai posisi blur dicek, dan tombolnya langsung membuka langkah itu', denganApp(async (h) => {
   const { win } = h; await h.isi([{ type: 'click', label: 'Lihat', gambar: 1 }, { type: 'click', label: 'Cari', gambar: 1, redactions: BLUR, blur_check: 1 }]); await h.segarkan(); await foto(h, 'p8-buku');
   await win.click('[data-nav=export]'); await win.waitForSelector('#x-cek'); ok(await win.locator('#x-go').isDisabled(), 'ekspor harus dikunci'); await foto(h, 'p9-ekspor');

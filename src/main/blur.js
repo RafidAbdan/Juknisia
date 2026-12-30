@@ -36,7 +36,7 @@ async function getWindow(BrowserWindow) {
   if (win && !win.isDestroyed()) return win;
   tmpFile = path.join(os.tmpdir(), `juknisia-blur-${process.pid}.html`);
   fs.writeFileSync(tmpFile, PAGE, 'utf8');
-  win = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { offscreen: true } });
+  win = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { offscreen: true, partition: 'cetak' } });
   await win.loadFile(tmpFile);
   return win;
 }

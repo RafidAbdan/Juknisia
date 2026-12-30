@@ -44,7 +44,7 @@ ${symbolSvg()}
 async function withPage(BrowserWindow, html, size, fn) {
   const tmp = path.join(os.tmpdir(), `juknisia-cover-${Date.now()}-${Math.random().toString(36).slice(2)}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
-  const w = new BrowserWindow({ show: false, width: size.w, height: size.h, useContentSize: true, webPreferences: { offscreen: true } });
+  const w = new BrowserWindow({ show: false, width: size.w, height: size.h, useContentSize: true, webPreferences: { offscreen: true, partition: 'cetak' } });
   try {
     await w.loadFile(tmp);
     await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');

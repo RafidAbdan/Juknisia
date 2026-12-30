@@ -88,6 +88,7 @@ const DEFAULT_SETTINGS = {
   mask_patterns: '1',
   safe_replay: '1',           // mode aman: tombol Simpan/Hapus/Kirim tidak ditekan saat replay
   browser: 'chrome',
+  zoom: 'auto',               // ukuran tampilan: auto atau persen
   trash_days: '30'            // sampah dihapus permanen setelah sekian hari (10 atau 30)
 };
 

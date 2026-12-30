@@ -1343,6 +1343,8 @@ function viewSettings(v) {
   <div class="set" style="max-width:1100px">
     <section class="card"><div class="card-h">Profil & keamanan</div><div style="padding:6px 24px 22px">
       <label class="f">Nama pengguna (untuk watermark & riwayat ekspor)</label><input class="input" id="s-name" value="${esc(st.user_name)}">
+      <label class="f" for="s-zoom">Ukuran tampilan</label><select class="input" id="s-zoom"><option value="auto">Otomatis, menyesuaikan layar</option>${[70, 75, 80, 85, 90, 100, 110, 125].map((u) => `<option value="${u}" ${st.zoom === String(u) ? 'selected' : ''}>${u}%</option>`).join('')}</select>
+      <p class="small muted" style="margin-top:6px">Langsung berubah. Pintasannya Ctrl + dan Ctrl -, lalu Ctrl 0 untuk kembali otomatis.</p>
       <hr>
       <div class="sw-row">Putar ulang tanpa menampilkan jendela browser<button class="sw ${st.replay_headless !== '0' ? 'on' : ''}" data-sw="replay_headless"></button></div>
       <div class="sw-row">Samarkan otomatis email, nomor HP, nominal, NIK, NPWP, rekening<button class="sw ${st.mask_patterns !== '0' ? 'on' : ''}" data-sw="mask_patterns"></button></div>
@@ -1365,6 +1367,7 @@ function viewSettings(v) {
   </div>
   <div class="row" style="max-width:1100px;justify-content:flex-end;margin-top:18px"><button class="btn pri" id="s-save">Simpan pengaturan</button></div>`;
   if (book) kartuFormat(book);
+  $('#s-zoom').onchange = async (e) => { S.settings = (await call('ui:zoom', e.target.value)).settings; };
   $$('[data-sw]').forEach((b) => (b.onclick = () => b.classList.toggle('on')));
   bindModelPicker();
   $('#s-check').onclick = async () => {
@@ -1455,6 +1458,15 @@ async function init() {
   // file yang dijatuhkan di luar kotak unggah tidak boleh membuka halaman lain
   for (const ev of ['dragover', 'drop']) window.addEventListener(ev, (e) => { if ([...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files')) e.preventDefault(); });
   $('#logo').onclick = () => buka('home');
+  // Ctrl + / Ctrl - mengubah ukuran tampilan, Ctrl 0 kembali ke otomatis
+  window.addEventListener('keydown', async (e) => {
+    const arah = { '+': 1, '=': 1, '-': -1, _: -1, 0: 0 }[e.key];
+    if (arah === undefined || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    e.preventDefault();
+    const r = await call('ui:zoomStep', arah); if (!r) return;
+    S.settings = r.settings; if ($('#s-zoom')) $('#s-zoom').value = r.settings.zoom;
+    toast(`Ukuran tampilan ${r.persen}%${r.settings.zoom === 'auto' ? ' (otomatis)' : ''}`);
+  });
   api.on('rec:step', (s) => { if (!S.rec) return; S.rec.steps.push(s); if (S.view === 'record') render(); });
   api.on('rec:paused', (p) => { if (!S.rec) return; S.rec.paused = p; if (S.view === 'record') render(); });
   api.on('rec:iframe', () => { if (!S.rec) return; S.rec.iframe = true; if (S.view === 'record') render(); });

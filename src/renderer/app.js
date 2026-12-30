@@ -14,7 +14,6 @@ const S = {
   view: 'home', inProject: false, info: null, settings: {}, books: [], dash: [], trash: [], bookId: null,
   nw: null,             // isian Proyek baru
   pf: null,             // format dokumen di Pengaturan proyek
-  plan: null,           // layar pilihan tombol sebelum putar ulang
   tree: [], q: '', closed: new Set(),
   selectedId: null, detailSteps: [],
   rec: null,            // { recordingId, nodeId, steps, paused, startedAt }
@@ -146,17 +145,17 @@ async function loadDetail() {
 }
 
 // ---------- kerangka aplikasi ----------
-const PENUH = ['new', 'editor', 'plan'];   // layar tanpa sidebar
+const PENUH = ['new', 'editor'];   // layar tanpa sidebar
 function render() {
   renderChrome();
   const v = $('#view');
-  const views = { home: viewHome, new: viewNew, trash: viewTrash, book: viewBook, recs: viewRecordings, record: viewRecord, plan: viewPlan, process: viewProcess, editor: viewEditor, export: viewExport, settings: viewSettings };
+  const views = { home: viewHome, new: viewNew, trash: viewTrash, book: viewBook, recs: viewRecordings, record: viewRecord, process: viewProcess, editor: viewEditor, export: viewExport, settings: viewSettings };
   v.innerHTML = '';
   (views[S.view] || viewHome)(v);
   $$('[data-nav]').forEach((b) => (b.onclick = () => buka(b.dataset.nav)));
 }
 function go(view) { S.view = view; $('#view').scrollTop = 0; render(); }
-const terkunci = () => ['record', 'process', 'plan'].includes(S.view) || !!(S.upd && S.upd.running);
+const terkunci = () => ['record', 'process'].includes(S.view) || !!(S.upd && S.upd.running);
 // pindah menu: data yang dibutuhkan layar itu dimuat dulu
 async function buka(nav) {
   if (terkunci()) return;
@@ -181,7 +180,7 @@ function jejak() {
   const bagian = (id) => { const n = byId(id); return n ? `${n.number} ${n.title}` : ''; };
   const L = [['Proyek', 'home']];
   if (buku) L.push([buku.title, 'book']);
-  const layar = { new: 'Proyek baru', trash: 'Sampah', settings: 'Pengaturan', recs: 'Rekaman', export: 'Ekspor', plan: 'Pilih tombol', editor: S.ed && bagian(S.ed.nodeId), record: S.rec && `Merekam ${bagian(S.rec.nodeId)}`, process: 'Memutar ulang' }[S.view];
+  const layar = { new: 'Proyek baru', trash: 'Sampah', settings: 'Pengaturan', recs: 'Rekaman', export: 'Ekspor', editor: S.ed && bagian(S.ed.nodeId), record: S.rec && `Merekam ${bagian(S.rec.nodeId)}`, process: 'Memutar ulang' }[S.view];
   if (layar) L.push([layar]);
   return L;
 }
@@ -748,55 +747,18 @@ function tickClock() {
   tick(); clockT = setInterval(tick, 1000);
 }
 
-// Sebelum replay: pengguna menentukan tombol mana yang diklik otomatis. Pilihan disimpan per langkah,
-// jadi hanya ditanyakan lagi kalau ada tombol baru. Kata sandi diminta di layar yang sama.
+// Sebelum replay: hanya menanyakan kata sandi. Tombol mana yang ditekan ditentukan otomatis (shared/aturan.js)
+// dan bisa diubah per langkah di editor. Kalau mode aman mati, pengguna diminta memastikan dulu.
 // Mengembalikan kata sandi per langkah, atau null kalau pengguna membatalkan.
 async function siapkanReplay(recordings) {
-  const semua = [];
-  for (const r of recordings) {
-    const steps = await call('steps:list', r.id); const rows = Aturan.rencana(steps); const login = Aturan.tombolLogin(steps);
-    if (rows.length && (S.settings.safe_replay === '0' || rows.some((x) => x.baru))) semua.push(...rows.map((x) => { const s = steps.find((y) => y.id === x.id); return { ...x, bagian: r.nama, login: login.has(x.id), img: s.rendered_path || ((s.redactions || []).length ? '' : s.shot_path) }; }));
+  if (S.settings.safe_replay === '0') {
+    const semua = [];
+    for (const r of recordings) semua.push(...(await call('steps:list', r.id)).filter((s) => s.type === 'click' && !Aturan.dilewati(s)));
+    if (semua.length && !(await confirmBox('Mode aman sedang mati', `Semua tombol di rekaman akan benar-benar diklik (${semua.length} tombol): ${semua.map((s) => `“${s.label}”`).join(', ')}. Lanjutkan hanya kalau ini server testing.`, 'Klik semua'))) return null;
   }
   const grup = {};
   for (const r of recordings) for (const g of await call('rec:masked', r.id)) (grup[g.kunci] ||= { ...g, ids: [] }).ids.push(...g.ids);
-  const sandi = Object.values(grup);
-  if (S.settings.safe_replay === '0' && semua.length) {
-    if (!(await confirmBox('Mode aman sedang mati', `Semua tombol di rekaman akan benar-benar diklik (${semua.length} tombol): ${semua.map((x) => `langkah ${x.no} “${x.label}”`).join(', ')}. Lanjutkan hanya kalau ini server testing.`, 'Klik semua'))) return null;
-  } else if (semua.length) {
-    const asal = S.view;
-    const r = await new Promise((selesai) => { S.plan = { rows: semua, sandi, banyak: recordings.length > 1, judul: recordings.length > 1 ? `${recordings.length} bagian` : recordings[0].nama, selesai }; go('plan'); });
-    S.plan = null; S.view = asal === 'record' ? 'book' : asal; render();
-    if (!r) return null;
-    for (const x of semua) await call('step:update', x.id, { danger: r.tekan[x.id] ? 0 : 1 });
-    return r.sandi;
-  }
-  return askSecrets(sandi);
-}
-
-function viewPlan(v) {
-  const P = S.plan; const tekan = {}; P.rows.forEach((x) => (tekan[x.id] = x.tekan));
-  const ket = (x) => (x.jenis === 'data' ? ['merah', 'Mengirim data ke aplikasi asli, sebaiknya foto saja'] : x.jenis === 'asing' ? ['am', 'Tombol baru, kamu yang tentukan'] : x.login ? ['', 'Perlu diklik supaya bisa login'] : ['', 'Hanya membuka atau mencari']);
-  v.innerHTML = `<header class="bar"><button class="kotak" id="k-back" aria-label="Batal dan kembali">${ik('kembali')}</button><div class="t"><small>Putar ulang rekaman</small><h1>${esc(P.judul)}</h1></div><span class="pill p-final">Mode aman menyala</span></header>
-  <div class="plan"><h2>Tombol mana yang boleh diklik otomatis?</h2><p class="lead">Juknisia akan mengulang rekamanmu di aplikasi asli untuk mengambil gambar.</p>
-    <div class="jelas"><div><b>Foto saja</b><span>Tombol difoto dan diberi kotak penanda, tapi tidak diklik. Untuk tombol yang menyimpan, mengirim, atau menghapus data.</span></div><div><b>Klik otomatis</b><span>Tombol benar-benar diklik. Untuk tombol yang cuma membuka halaman atau form.</span></div></div>
-    <div class="dua"><section class="plan-list" aria-label="Daftar tombol">${P.rows.map((x) => { const [w, t] = ket(x); return `<div class="tb" data-row="${x.id}"><div class="gbr" ${x.img ? `style="background-image:url('${lk(x.img)}')"` : ''}>${x.img ? '' : ik('klik', 26)}</div><div class="t"><small>${P.banyak ? esc(x.bagian) + ', ' : ''}Langkah ${x.no}</small><b>${esc(x.label)}</b><span class="${w}">${t}</span></div>
-      <div class="dua-p" role="radiogroup" aria-label="Pilihan untuk ${esc(x.label)}"><button role="radio" data-foto="${x.id}">Foto saja</button><button role="radio" data-klik="${x.id}">Klik otomatis</button></div></div>`; }).join('')}
-      <p class="small muted">Pilihanmu disimpan. Lain kali kamu hanya ditanya kalau ada tombol baru.</p></section>
-    <form class="card pad" id="k-form">${P.sandi.map((g, i) => `<div><label class="f" for="k-pw${i}">${esc(g.label || 'Kata sandi')}${g.akun ? ` akun ${esc(g.akun)}` : ''}</label><input class="input" type="password" id="k-pw${i}" placeholder="Kata sandi" autocomplete="off"></div>`).join('')}
-      ${P.sandi.length ? '<p class="small muted">Dipakai sekali untuk putar ulang ini dan tidak disimpan. Yang dikosongkan akan dilewati.</p><hr>' : ''}
-      <div class="kv">Diklik otomatis <b id="k-n1"></b></div><div class="kv">Difoto saja <b id="k-n2"></b></div>
-      <div id="k-awas" role="status"></div><button class="btn pri blk besar" type="submit" id="k-go">Mulai putar ulang</button></form></div></div>`;
-  const segar = () => {
-    for (const x of P.rows) for (const [k, on] of [['foto', !tekan[x.id]], ['klik', tekan[x.id]]]) { const b = $(`[data-${k}="${x.id}"]`); b.className = on ? 'on ' + k : ''; b.setAttribute('aria-checked', !!on); }
-    const n = P.rows.filter((x) => tekan[x.id]).length; $('#k-n1').textContent = `${n} tombol`; $('#k-n2').textContent = `${P.rows.length - n} tombol`;
-    const awas = P.rows.filter((x) => x.jenis === 'data' && tekan[x.id]);
-    $('#k-awas').innerHTML = awas.length ? `<div class="err-box"><b>${awas.map((x) => esc(x.label)).join(', ')} akan benar-benar diklik.</b> Data di aplikasi asli bisa berubah.</div>` : '';
-  };
-  $$('[data-foto]', v).forEach((b) => (b.onclick = () => { tekan[+b.dataset.foto] = false; segar(); }));
-  $$('[data-klik]', v).forEach((b) => (b.onclick = () => { tekan[+b.dataset.klik] = true; segar(); }));
-  $('#k-back').onclick = () => P.selesai(null);
-  $('#k-form').onsubmit = (e) => { e.preventDefault(); const out = {}; P.sandi.forEach((g, i) => { const x = $('#k-pw' + i).value; if (x) for (const id of g.ids) out[id] = x; }); P.selesai({ tekan, sandi: out }); };
-  segar();
+  return askSecrets(Object.values(grup));
 }
 
 // Kata sandi untuk replay ditanya per akun (akun yang sama cukup sekali, walau dipakai di banyak bagian)
@@ -932,7 +894,7 @@ function viewEditor(v) {
   const steps = S.ed.steps;
   const num = numbering();
   const realCount = steps.filter((s) => s.type !== 'section' && !s.hidden).length;
-  const login = Aturan.tombolLogin(steps); const aman = S.settings.safe_replay !== '0';
+  const ktx = Aturan.konteks(steps); const aman = S.settings.safe_replay !== '0';
   const sub = byId(n.parent_id); const bab = S.tree.find((x) => x.level === 1 && x.bab_index === n.bab_index);
   const sembunyi = steps.filter((s) => s.type !== 'section' && s.hidden);
   const buka_ = S.ed.showHidden || sembunyi.some((s) => s.id === S.ed.selId);
@@ -942,7 +904,7 @@ function viewEditor(v) {
     if (s.type === 'section') { list += `<div class="g">${num[s.id].letter}. <input value="${esc(s.section_title)}" data-sec-title="${s.id}" aria-label="Judul bagian"><button class="icon-btn" data-sec-del="${s.id}" title="Hapus judul bagian (langkah tetap ada)">✕</button></div>`; continue; }
     if (s.hidden && !buka_) continue;
     const img = s.rendered_path || s.shot_path;
-    const cat = s.hidden ? ['', 'Disembunyikan'] : s.status === 'gagal' ? ['merah', 'Gagal diputar'] : s.blur_check ? ['am', 'Cek posisi blur'] : s.status === 'dilewati' ? ['am', 'Dilewati, gambar lama'] : aman && !Aturan.dilewati(s) && Aturan.ditahan(s, login) ? ['', 'Difoto saja'] : null;
+    const cat = s.hidden ? ['', 'Disembunyikan'] : s.status === 'gagal' ? ['merah', 'Gagal diputar'] : s.blur_check ? ['am', 'Cek posisi blur'] : s.status === 'dilewati' ? ['am', 'Dilewati, gambar lama'] : aman && !Aturan.dilewati(s) && Aturan.ditahan(s, ktx) && !(Aturan.jenis(s, ktx) === 'ragu' && s.role === 'link') ? ['', 'Difoto saja'] : null;
     list += `<div class="it ${S.ed.selId === s.id ? 'on' : ''} ${s.hidden ? 'hid' : ''}" data-sel="${s.id}"><div class="th" style="${img ? `background-image:url('${lk(img)}')` : ''}"></div><div class="tx"><span>${s.hidden ? '' : num[s.id].k + '. '}${esc(describe(s).replace(/[“”]/g, ''))}</span>${cat ? `<small class="${cat[0]}">${cat[1]}</small>` : ''}</div></div>`;
   }
   if (sembunyi.length) list += `<div class="semb"><span>${sembunyi.length} langkah disembunyikan</span><button class="link" id="e-hid">${buka_ ? 'Tutup' : 'Tampilkan'}</button></div>`;
@@ -1046,7 +1008,7 @@ function renderStepPanel(num) {
   const info = num[s.id] || {};
   const img = s.rendered_path || s.shot_path;
   const skipped = Aturan.dilewati(s);
-  const danger = Aturan.ditahan(s, Aturan.tombolLogin(S.ed.steps));
+  const ktx = Aturan.konteks(S.ed.steps); const danger = Aturan.ditahan(s, ktx);
   const safeOn = S.settings.safe_replay !== '0';
   const view = S.ed.view || 'now';   // now | compare | error
   const imgBox = (src, label) => `<div class="cmp-col"><div class="small muted" style="margin:8px">${label}</div><div class="shot"><img src="${lk(src)}" alt=""></div></div>`;
@@ -1071,7 +1033,7 @@ function renderStepPanel(num) {
   const opsi = (id, on, judul, ket) => `<div class="opsi-r"><button class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" aria-label="${judul}" id="${id}"></button><div><b>${judul}</b><span>${ket}</span></div></div>`;
   kn.innerHTML = tabs + (tab === 'dok' ? lembar(num) : tab === 'replay' ? (s.type === 'manual' ? '<p class="muted">Langkah manual tidak diputar ulang.</p>' : `<div>
       ${opsi('i-run', !skipped, 'Jalankan langkah ini', 'Matikan kalau ini salah klik.')}
-      ${s.type === 'click' || s.type === 'check' ? opsi('i-danger', !danger, 'Klik otomatis', (danger ? (Aturan.jenis(s) === 'asing' ? 'Tombol ini belum dikenal, jadi hanya difoto. Nyalakan kalau tombolnya cuma membuka halaman atau form.' : 'Tombol ini mengubah data, jadi hanya difoto dan tidak diklik.') : 'Tombol ini benar-benar diklik saat putar ulang. Kalau dimatikan, tombolnya hanya difoto.') + (safeOn ? '' : ' Mode aman sedang mati, jadi semua tombol tetap diklik.')) : ''}
+      ${s.type === 'click' || s.type === 'check' ? opsi('i-danger', !danger, 'Klik otomatis', (danger ? (Aturan.jenis(s, ktx) === 'ragu' ? (s.role === 'link' ? 'Hanya diklik kalau jelas membuka halaman lain. Nyalakan supaya selalu diklik.' : 'Fungsi tombol ini tidak jelas, jadi hanya difoto. Nyalakan kalau tombolnya cuma membuka halaman atau form.') : 'Tombol ini mengubah data, jadi hanya difoto dan tidak diklik.') : 'Tombol ini benar-benar diklik saat putar ulang. Kalau dimatikan, tombolnya hanya difoto.') + (safeOn ? '' : ' Mode aman sedang mati, jadi semua tombol tetap diklik.')) : ''}
       ${s.custom_shot ? opsi('i-custom', true, 'Pertahankan gambar pilihanku', 'Putar ulang tidak akan mengganti gambar ini.') : ''}
       ${s.type === 'fill' || s.type === 'select' ? opsi('i-maskf', s.mask_field, 'Selalu samarkan isi kolom ini', 'Berlaku di semua gambar mulai putar ulang berikutnya.') : ''}</div>`)
     : `<div><label class="f" for="txt">Teks langkah</label><textarea class="input" id="txt" rows="5">${esc(s.text || describe(s))}</textarea></div>
@@ -1362,7 +1324,7 @@ function viewSettings(v) {
       <hr>
       <div class="sw-row">Putar ulang tanpa menampilkan jendela browser<button class="sw ${st.replay_headless !== '0' ? 'on' : ''}" data-sw="replay_headless"></button></div>
       <div class="sw-row">Samarkan otomatis email, nomor HP, nominal, NIK, NPWP, rekening<button class="sw ${st.mask_patterns !== '0' ? 'on' : ''}" data-sw="mask_patterns"></button></div>
-      <div class="sw-row"><span>Mode aman: tombol yang mengubah data atau belum dikenal tidak diklik saat putar ulang sampai kamu setujui</span><button class="sw ${st.safe_replay !== '0' ? 'on' : ''}" data-sw="safe_replay"></button></div>
+      <div class="sw-row"><span>Mode aman: tombol yang mengubah data (Simpan, Kirim, Hapus) hanya difoto, tidak diklik saat putar ulang</span><button class="sw ${st.safe_replay !== '0' ? 'on' : ''}" data-sw="safe_replay"></button></div>
       <div class="small muted" style="line-height:1.5">Mode aman mencegah “Perbarui gambar” membuat data dobel di aplikasi asli. Matikan hanya kalau putar ulang diarahkan ke server testing.</div>
       <div class="hint" style="margin-top:14px"><b>Lokasi data</b><span style="word-break:break-all">${esc(S.info.dataDir)}</span></div>
     </div></section>

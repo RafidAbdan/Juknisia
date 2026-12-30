@@ -103,8 +103,19 @@ async function pastikanMasuk(page, sandi, akun) {
   throw err;
 }
 
+// Yang perlu diketahui dari tombolnya di halaman asli sebelum boleh ditekan (dinilai di shared/aturan.js).
+function infoTombol(el) {
+  const a = el.closest('a[href]');
+  const b = el.closest('button, input');
+  const naskah = (x) => [...x.attributes].some((t) => /^(on|@|x-on|v-on|wire:|ng-|hx-|data-(method|confirm|action|url|bs-|toggle|target|dismiss))/i.test(t.name));
+  const murni = a && /^https?:$/.test(a.protocol) && !/^\s*#/.test(a.getAttribute('href')) && !naskah(a) && !naskah(el);
+  const ket = [el, a, ...(a || el).querySelectorAll('*')].filter(Boolean).slice(0, 12)
+    .map((x) => [x.getAttribute('class'), x.getAttribute('title'), x.getAttribute('aria-label'), x.getAttribute('alt')].join(' ')).join(' ');
+  return { tautan: murni ? a.href : '', ket: murni ? `${ket} ${a.pathname} ${a.search}` : ket, kirim: !!(b && b.form && ['submit', 'image'].includes(b.type) && (b.formMethod || b.form.method) === 'post') };
+}
+
 // Menjalankan satu langkah. Mengembalikan struktur formulir di sekitar elemen (untuk teks panjang).
-async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: doShoot }) {
+async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, konteks, warnings, dangerSkipped, shoot: doShoot }) {
   if (step.type === 'navigate') {
     if (i === 0 || page.url() !== step.url) await page.goto(step.url, { waitUntil: 'domcontentloaded' });
     await settle(page);
@@ -120,8 +131,8 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login
   if (step.type === 'click') {
     const bb = await r.loc.boundingBox();
     if (doShoot) await shoot(page, file, bb, shotOpts);
-    if (safeMode && Aturan.ditahan(step, login)) {
-      // mode aman: tombol pengubah data dan tombol tak dikenal tidak ditekan sampai disetujui
+    if (safeMode && Aturan.ditahanDiHalaman(step, konteks, await r.loc.evaluate(infoTombol).catch(() => null))) {
+      // mode aman: tombol yang mengubah data atau tidak jelas fungsinya hanya difoto
       dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
       return fctx;
     }
@@ -134,7 +145,7 @@ async function runStep(page, step, { i, file, secrets, shotOpts, safeMode, login
     } else if (step.type === 'select') {
       await r.loc.selectOption({ label: step.value }, { timeout: 6000 }).catch(() => r.loc.selectOption(step.value, { timeout: 6000 }));
     } else if (step.type === 'check') {
-      if (safeMode && Aturan.ditahan(step, login)) dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
+      if (safeMode && Aturan.ditahan(step, konteks)) dangerSkipped.push({ step: i + 1, id: step.id, label: step.label });
       else await r.loc.setChecked(step.value === '1', { timeout: 6000 });
     }
     if (doShoot) {
@@ -156,7 +167,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
   if (!rec) throw new Error('Rekaman tidak ditemukan.');
   const all = db.listSteps(recordingId);
   const steps = all.filter((s) => s.type !== 'section' && !Aturan.dilewati(s));
-  const login = Aturan.tombolLogin(all);
+  const konteks = Aturan.konteks(all);
   const grupSemua = Aturan.grupLogin(all);
   const grup = grupSemua.filter((g) => g.yakin);
   const extraMasks = maskSelectors(all);
@@ -233,7 +244,7 @@ async function replay({ db, recordingId, profileDir, shotsDir, launchExtra = {},
         // (berguna setelah tombol berbahaya dilewati di mode aman, atau ada jendela yang masih terbuka)
         for (;;) {
           try {
-            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, login, warnings, dangerSkipped, shoot: foto });
+            fctx = await runStep(page, step, { i, file, secrets, shotOpts, safeMode, konteks, warnings, dangerSkipped, shoot: foto });
             const g = grup.find((x) => x.tombol === step.id);
             if (g && !dangerSkipped.some((d) => d.id === step.id)) await pastikanMasuk(page, all.find((x) => x.id === g.sandi), g.akun);
             break;

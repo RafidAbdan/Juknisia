@@ -278,10 +278,6 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 #toast button { margin-left: 12px; background: var(--brand); color: var(--g); border-radius: 6px; padding: 4px 10px; font-weight: 700; }
 .it.drag-over { box-shadow: 0 -3px 0 var(--brand); }
 .sheet .pt { font-size: 13px; line-height: 1.45; margin: 4px 0; color: var(--ink); }
-/* pilihan tombol sebelum putar ulang */
-.plan { max-width: 1180px; margin: 0 auto; padding: 36px 32px 32px; display: flex; flex-direction: column; gap: 24px; } .plan h2 { font-size: 32px; line-height: 1.15; letter-spacing: -.6px; } .plan .lead { font-size: 16px; color: #475467; margin-top: -14px; } .plan .dua { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; } .plan .pad { padding: 22px; gap: 16px; } .plan hr { margin: 0; } .plan .kv b { font-size: 14px; }
-.jelas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .jelas div { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; } .jelas b { display: block; font-size: 15px; } .jelas span { color: #475467; display: block; margin-top: 4px; line-height: 1.45; }
-.plan-list { display: flex; flex-direction: column; gap: 12px; } .tb { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; align-items: center; gap: 18px; } .tb .gbr { width: 112px; height: 72px; flex: none; border-radius: 8px; border: 1px solid var(--line); background: var(--soft) center/cover no-repeat; display: grid; place-items: center; color: var(--mut2); } .tb .t { flex: 1; min-width: 0; } .tb small { color: var(--mut); font-size: 12px; } .tb b { display: block; font-size: 17px; overflow-wrap: anywhere; } .tb span { font-size: 13px; color: #475467; } .tb span.am { color: #93370D; } .tb span.merah { color: #B42318; }
 .modal.plan { display: block; padding: 26px 28px; width: 620px; max-height: calc(100vh - 104px); overflow: auto; }
 .rk { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
 .rk:first-of-type { margin-top: 12px; }

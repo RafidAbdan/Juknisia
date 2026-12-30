@@ -28,23 +28,37 @@ function putar(r, opts = {}) {
 }
 
 // ---------------------------------------------------------------- 1
-tes(1, 'mode aman: tombol pengubah data dan tombol tak dikenal tidak ditekan', async () => {
-  const label = ['Tambah', 'Buat', 'Create', 'OK', 'Ya', 'Ya, hapus', 'Proses', 'Generate Payroll', 'Import', 'Void', 'Terima', 'button', 'Zzz Aneh', 'Simpan'];
-  const s = await server({ '/': label.map((l, i) => `<button id="b${i}" onclick="hit(${i})">${l === 'button' ? '★' : l}</button>`).join('') + '<input type="checkbox" id="c" onchange="hit(\'centang\')"><button id="lihat" onclick="hit(\'lihat\')">Lihat</button><button id="setuju" onclick="hit(\'setuju\')">Zzz Lain</button>' });
+tes(1, 'mode aman: tombol pengubah data dan tombol yang tidak jelas tidak ditekan', async () => {
+  const label = ['OK', 'Ya', 'Ya, hapus', 'Proses', 'Generate Payroll', 'Import', 'Void', 'Terima', 'Clock In', 'button', 'Simpan'];
+  const s = await server({ '/': label.map((l, i) => `<button id="b${i}" onclick="hit(${i})">${l === 'button' ? '★' : l}</button>`).join('') + '<input type="checkbox" id="c" onchange="hit(\'centang\')"><button id="lihat" onclick="hit(\'lihat\')">Lihat</button><button id="new" onclick="hit(\'new\')">New Request</button><button id="setuju" onclick="hit(\'setuju\')">Simpan Draf</button><form method="post" action="/api/form"><button id="kirim">Tambah</button></form><input id="n"><button id="create" onclick="hit(\'create\')">Create</button>' });
   try {
-    const r = rekaman(s.url, [L.buka(s.url + '/'), ...label.map((l, i) => L.klik('b' + i, l)), L.centang('c', 'Aktif', { danger: 1 }), L.klik('lihat', 'Lihat'), L.klik('setuju', 'Zzz Lain', { danger: 0 })]);
+    const r = rekaman(s.url, [L.buka(s.url + '/'), ...label.map((l, i) => L.klik('b' + i, l)), L.klik('lihat', 'Lihat'), L.klik('new', 'New Request'), L.klik('setuju', 'Simpan Draf', { danger: 0 }), L.klik('kirim', 'Tambah'), L.centang('c', 'Aktif', { danger: 1 }), L.isi('n', 'Nama', 'Rina'), L.klik('create', 'Create')]);
     const rp = await putar(r);
     ok(rp.ok, 'replay gagal: ' + rp.error);
-    same(s.hits, ['lihat', 'setuju'], 'yang ditekan');
-    ok(rp.dangerSkipped.length === label.length + 1, 'semua yang ditahan harus dilaporkan');
+    same(s.hits, ['lihat', 'new', 'setuju'], 'yang ditekan');
+    ok(rp.dangerSkipped.length === label.length + 3, 'semua yang ditahan harus dilaporkan');
+  } finally { await s.close(); }
+});
+tes(1, 'tautan tanpa nama ditekan hanya kalau jelas membuka halaman lain', async () => {
+  const buka = (h) => () => ({ html: h });
+  let hapus = 0;
+  const s = await server({ '/': '<a id="hapus" href="/users/delete/5"><i>★</i></a><a id="ikon" href="/x"><i class="fa fa-trash">★</i></a><a id="js" href="#" onclick="hit(\'js\')">★</a><a id="maju" href="/dua">★</a>', '/dua': buka('<button id="t" onclick="hit(\'dua\')">Lihat</button>'), '/users/delete/5': () => { hapus++; return 'x'; }, '/x': () => { hapus++; return 'x'; } });
+  try {
+    const u = s.url + '/'; const link = (el) => L.klik(el, 'link', { role: 'link', url: u });
+    const r = rekaman(u, [L.buka(u), link('hapus'), link('ikon'), link('js'), link('maju'), L.klik('t', 'Lihat', { url: s.url + '/dua' })]);
+    const rp = await putar(r);
+    ok(rp.ok && !rp.bergantung.length, 'replay: ' + (rp.error || JSON.stringify(rp.bergantung)));
+    ok(hapus === 0, 'tautan hapus tidak boleh dibuka'); same(s.hits, ['dua'], 'yang ditekan');
+    ok(rp.dangerSkipped.length === 3, 'yang ditahan: ' + rp.dangerSkipped.length);
   } finally { await s.close(); }
 });
 tes(1, 'aturan tombol hanya ada di satu tempat', async () => {
   const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
   for (const f of ['main/replayer.js', 'renderer/app.js']) ok(!/approve\|/.test(src(f)), 'aturan masih disalin di ' + f);
   const A = require('../src/shared/aturan');
-  const plan = A.rencana([{ id: 1, ...L.klik('a', 'Lihat') }, { id: 2, ...L.klik('b', 'Simpan') }, { id: 3, ...L.klik('c', 'Zzz') }, { id: 4, ...L.centang('d', 'Aktif') }]);
-  same(plan.map((p) => [p.id, p.jenis, p.tekan]), [[1, 'aman', true], [2, 'data', false], [3, 'asing', false]], 'rencana');
+  const jenis = (steps) => { const a = steps.map((x, i) => ({ id: i + 1, ...x })); const k = A.konteks(a); return a.filter((x) => x.type === 'click').map((x) => A.jenis(x, k)); };
+  same(jenis([L.klik('a', 'Lihat'), L.klik('b', 'Simpan'), L.klik('c', 'New Request'), L.klik('d', 'link')]), ['aman', 'data', 'biasa', 'ragu'], 'jenis tombol');
+  same(jenis([L.isi('q', 'Cari nama', 'a'), L.klik('a', 'Tambah'), L.isi('n', 'Nama', 'a'), L.klik('b', 'Create'), L.klik('c', 'Simpan'), L.klik('d', 'Tambah')]), ['biasa', 'ragu', 'data', 'biasa'], 'sesudah formulir diisi');
 });
 
 // ---------------------------------------------------------------- 2
@@ -125,7 +139,7 @@ tes(6, 'tombol login "Submit" dan tombol navigasi tetap ditekan di mode aman', a
 tes(6, '"Submit" di formulir berkata sandi yang bukan halaman login tetap ditahan', () => {
   const A = require('../src/shared/aturan');
   const form = (x) => [L.isi('n', 'Nama', 'A', x), L.isi('p', 'Password', '', { masked: 1, ...x }), L.klik('s', 'Submit', x)].map((s, i) => ({ id: i + 1, ...s }));
-  const tekan = (steps) => A.rencana(steps).find((p) => p.label === 'Submit').tekan;
+  const tekan = (steps) => !A.ditahan(steps.find((p) => p.label === 'Submit'), A.konteks(steps));
   ok(tekan(form({ url: 'http://x/login' })), 'login harus ditekan');
   ok(!tekan(form({ url: 'http://x/users/create', page_title: 'Tambah User' })), 'form tambah user harus ditahan');
   ok(!tekan([{ id: 9, ...L.isi('q', 'Password Baru', '', { masked: 1, url: 'http://x/login' }) }, ...form({ url: 'http://x/login' })]), 'ganti kata sandi harus ditahan');

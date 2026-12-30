@@ -73,7 +73,8 @@ Di Proyek baru atau **Pengaturan → Proyek ini**, pilih **Dari file Word** lalu
 
 "Perbarui gambar" memutar ulang rekaman di aplikasi asli. Supaya tidak membuat data dobel:
 
-- Sebelum replay pertama, Juknisia menampilkan daftar tombol di rekaman. Tombol yang mengubah data (Simpan, Kirim, Hapus, Proses, dan sejenisnya) dan tombol yang belum dikenal **hanya difoto** sampai kamu memilih **Klik otomatis**.
+- Tombol yang mengubah data (Simpan, Kirim, Hapus, Proses, dan sejenisnya) **hanya difoto**, tidak diklik. Begitu juga tombol tanpa nama, tombol yang ditekan sesudah formulir diisi, dan tombol kirim formulir. Tombol lain diklik otomatis.
+- Penilaiannya dari nama tombol dan bentuk halamannya, jadi bisa keliru. Kalau ada tombol yang mengubah data dengan nama tidak biasa, matikan **Klik otomatis** untuk langkah itu di editor sebelum memutar ulang.
 - Langkah yang butuh hasil tombol itu diberi status "dilewati karena mode aman", lalu replay lanjut.
 - Dialog konfirmasi bawaan browser dijawab "Batal".
 

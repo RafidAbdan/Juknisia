@@ -68,15 +68,11 @@ const shot = async (page, name) => {
   await page.screenshot({ path: path.join(OUT, '03b-overlay-browser.png') });
 
   await page.click('#b-stop');
-  // sebelum replay pertama: daftar tombol yang akan ditekan
-  await win.waitForSelector('.plan-list');
-  const baris = win.locator('.tb', { hasText: 'New Request' });
-  if (!/Tombol baru/.test(await baris.innerText())) throw new Error('daftar tombol tidak lengkap');
-  if (!/Mengirim data/.test(await win.locator('.tb').last().innerText())) throw new Error('tombol Request harus diberi peringatan');
-  await baris.locator('[data-klik]').click();
-  await win.fill('#k-form input[type=password]', 'rahasia123');
-  await shot(win, '03c-daftar-tombol');
-  await win.click('#k-go');
+  // sebelum replay hanya kata sandi yang ditanyakan, tidak ada halaman pilih tombol
+  await win.waitForSelector('.modal input[type=password]');
+  await win.fill('.modal input[type=password]', 'rahasia123');
+  await shot(win, '03c-kata-sandi');
+  await win.click('.modal button[type=submit]');
   await win.waitForSelector('.proc', { timeout: 10000 }).catch(() => {});
   await shot(win, '04-proses');
   await win.waitForSelector('.ed', { timeout: 120000 });

@@ -5,7 +5,7 @@
   else root.Aturan = buat();
 })(typeof self !== 'undefined' ? self : this, function () {
   // kata yang menandakan data berubah, di mana pun letaknya di label ("Ya, hapus", "Generate Payroll")
-  const KATA_DATA = /\b(simpan|save|submit|kirim|send|hapus|delete|remove|buang|discard|void|approve|approval|setujui|setuju|terima|accept|receive|reject|tolak|decline|bayar|proses|process|generate|hitung|calculate|import|impor|upload|unggah|publish|terbitkan|confirm|konfirmasi|ajukan|perbarui|update|sync|sinkron|sinkronkan|aktifkan|nonaktifkan|activate|deactivate|arsipkan|archive|kunci|lock|unlock|batalkan|merge|assign|reset|jalankan|run|execute)\b/i;
+  const KATA_DATA = /\b(simpan|save|submit|kirim|send|hapus|delete|remove|buang|discard|void|approve|approval|setujui|setuju|terima|accept|receive|reject|tolak|decline|bayar|proses|process|generate|hitung|calculate|import|impor|upload|unggah|publish|terbitkan|confirm|konfirmasi|ajukan|perbarui|update|sync|sinkron|sinkronkan|aktifkan|nonaktifkan|activate|deactivate|arsipkan|archive|kunci|lock|unlock|batalkan|merge|assign|reset|jalankan|run|execute|tambahkan|destroy|trash|duplicate|duplikat|duplikasi|salin|rename|revoke|cabut|restore|pulihkan|refund|transfer|withdraw|bayarkan|beli|buy|checkout|publikasikan|undang|invite|absen|(clock|check|punch)[ -]?(in|out)|log ?out|sign ?out|keluar|subscribe|unsubscribe|langganan|like|dislike|follow|unfollow|agree)\b/i;
   // kata yang hanya berarti "ubah data" kalau jadi perintah di awal label
   const AWAL_DATA = /^(request|pay|post|posting|order|pesan|ok|oke|okay|ya|yes|iya|lanjutkan|finish|selesai|done)\b/i;
   // tombol yang hanya membuka, menutup, atau mencari
@@ -66,35 +66,55 @@
   }
   const tombolLogin = (steps) => new Set(grupLogin(steps).filter((g) => g.yakin).map((g) => g.tombol));
 
-  // 'data' = mengubah data, 'aman' = boleh ditekan, 'asing' = tidak dikenal.
-  // login = hasil tombolLogin(semua langkah), supaya tombol login berlabel "Submit" tetap ditekan.
-  function jenis(step, login) {
+  // Tombol yang ditekan sesudah formulir diisi di halaman yang sama ("Create", "Tambah") kemungkinan besar mengirim
+  // formulir itu, walau labelnya tidak terdengar berbahaya. Kolom pencarian dan filter tidak dihitung.
+  const KOLOM_CARI = /\b(cari|search|filter|saring|urutkan|sort|show|tampilkan|per page|per halaman)\b/i;
+  function setelahIsi(steps, login) {
+    const out = new Set(); let halaman = null; let terisi = false;
+    for (const s of steps) {
+      if (s.type === 'section' || dilewati(s)) continue;
+      if (s.type === 'navigate' || (halaman && !samaHalaman(halaman, s))) terisi = false;
+      halaman = s;
+      if (['fill', 'select', 'check'].includes(s.type)) { if (!KOLOM_CARI.test(s.label || '')) terisi = true; continue; }
+      if (s.type !== 'click') continue;
+      if (terisi) out.add(s.id);
+      if (login.has(s.id) || KATA_DATA.test(s.label || '') || AWAL_DATA.test(s.label || '') || /^(tutup|close|batal|cancel)$/i.test(s.label || '')) terisi = false;
+    }
+    return out;
+  }
+  // Keterangan yang hanya terlihat dari seluruh rekaman. Dihitung sekali, lalu dipakai untuk tiap langkah.
+  function konteks(steps) { const login = tombolLogin(steps); return { login, setelahIsi: setelahIsi(steps, login) }; }
+
+  // 'data'  = mengubah data, hanya difoto
+  // 'aman'  = jelas hanya membuka atau mencari, atau sudah diizinkan pengguna
+  // 'biasa' = punya nama dan tidak terdengar mengubah data ("New Request"), ditekan
+  // 'ragu'  = tanpa nama, atau ditekan sesudah formulir diisi, hanya difoto
+  function jenis(step, ctx) {
     if (step.danger === 1) return 'data';
-    if (step.type !== 'click' || step.danger === 0 || (login && login.has(step.id))) return 'aman';
+    if (step.type !== 'click' || step.danger === 0 || (ctx && ctx.login.has(step.id))) return 'aman';
     const label = String(step.label || '').trim();
-    if (!/[\p{L}\p{N}×]/u.test(label) || TANPA_NAMA.test(label)) return 'asing';
+    if (!/[\p{L}\p{N}×]/u.test(label) || TANPA_NAMA.test(label)) return 'ragu';
     if (FRASA_AMAN.test(label)) return 'aman';
     if (KATA_DATA.test(label) || AWAL_DATA.test(label)) return 'data';
     if (AWAL_AMAN.test(label) || PERSIS_AMAN.test(label) || PERAN_NAVIGASI.includes(step.role)) return 'aman';
-    return 'asing';
+    return ctx && ctx.setelahIsi.has(step.id) ? 'ragu' : 'biasa';
   }
 
-  // Di mode aman, hanya langkah 'aman' yang ditekan. Selain itu difoto saja sampai disetujui pengguna.
-  function ditahan(step, login) { return jenis(step, login) !== 'aman'; }
+  // Penilaian awal di mode aman, dari rekaman saja.
+  function ditahan(step, ctx) { return ['data', 'ragu'].includes(jenis(step, ctx)); }
+
+  // Penilaian akhir saat replay, setelah elemennya terlihat di halaman.
+  // el = { tautan: alamat kalau elemennya murni tautan ke halaman lain, ket: title/class/alamatnya, kirim: tombol submit formulir POST }
+  function ditahanDiHalaman(step, ctx, el) {
+    const j = jenis(step, ctx);
+    if (j === 'biasa') return !!(el && el.kirim);
+    if (j === 'ragu' && el && el.tautan) return KATA_DATA.test(String(el.ket || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^\p{L}]+/gu, ' '));
+    return j === 'data' || j === 'ragu';
+  }
 
   // "Sembunyikan dari dokumen" (hidden) dan "lewati saat replay" (skip_replay) adalah dua hal berbeda.
   // Langkah tersembunyi tetap dijalankan, karena bisa saja membuka formulir yang dibutuhkan langkah berikutnya.
   function dilewati(step) { return step.type === 'manual' || step.skip_replay === 1; }
 
-  // Daftar tombol untuk ditunjukkan ke pengguna sebelum replay. baru = belum pernah diputuskan pengguna.
-  function rencana(steps) {
-    const jalan = steps.filter((s) => s.type !== 'section' && !dilewati(s));
-    const login = tombolLogin(steps);
-    return jalan.map((s, i) => ({ s, no: i + 1 })).filter(({ s }) => s.type === 'click' || s.danger === 1).map(({ s, no }) => {
-      const j = jenis(s, login);
-      return { id: s.id, no, type: s.type, label: s.label, halaman: s.page_title || '', jenis: j, tekan: j === 'aman', baru: s.danger !== 0 && s.danger !== 1 };
-    });
-  }
-
-  return { jenis, ditahan, dilewati, rencana, grupLogin, tombolLogin, kelompokSandi };
+  return { jenis, ditahan, ditahanDiHalaman, dilewati, konteks, grupLogin, kelompokSandi };
 });

@@ -111,7 +111,7 @@ const assert = (c, m) => { if (!c) throw new Error('GAGAL: ' + m); console.log('
   assert(!p1.html.includes('class="wm"') && p1.headerTemplate.includes('Penguji'), 'tanda unduhan pindah ke header, tidak menimpa isi');
 
   // aturan mode aman & lewati replay
-  assert(ditahan({ type: 'click', label: 'Simpan' }) && ditahan({ type: 'click', label: 'Delete' }) && ditahan({ type: 'click', label: 'New Request' }), 'tombol Simpan/Delete dan tombol tak dikenal ditahan');
+  assert(ditahan({ type: 'click', label: 'Simpan' }) && ditahan({ type: 'click', label: 'Delete' }) && ditahan({ type: 'click', label: 'link' }) && !ditahan({ type: 'click', label: 'New Request' }), 'tombol Simpan/Delete dan tombol tanpa nama ditahan, New Request ditekan');
   assert(!ditahan({ type: 'click', label: 'Simpan', danger: 0 }) && ditahan({ type: 'click', label: 'Lihat', danger: 1 }), 'tanda manual tombol berbahaya dihormati');
   assert(dilewati({ type: 'click', hidden: 1, skip_replay: 1 }) && !dilewati({ type: 'click', hidden: 1 }) && dilewati({ type: 'manual' }), 'langkah tersembunyi tetap jalan kecuali ditandai lewati');
 

@@ -330,6 +330,29 @@ tes(19, 'klik di dalam iframe diberi peringatan saat merekam', async () => {
   } finally { await rec.stop(); await s.close(); }
 });
 
+// ---------------------------------------------------------------- 24
+tes(24, 'bar kontrol rekam muncul di situs berpengaman ketat (seperti Google dan YouTube)', async () => {
+  const csp = "default-src 'self'; script-src 'self'; style-src 'self'; require-trusted-types-for 'script'; trusted-types situs";
+  const s = await server({ '/': { csp, html: '<button id="a">Lihat</button>' } });
+  const rec = new Recorder({ db, profileDir: path.join(dir, 'profil-csp'), launchExtra }); let stop = 0; rec.on('stop-request', () => stop++);
+  try {
+    const id = db.createRecording(bagian(), s.url);
+    await rec.start({ recordingId: id, startUrl: s.url + '/', headless: true, number: '1.1.1', title: 'Siapkan Browser' });
+    const page = rec.ctx.pages()[0]; const bar = page.locator('#br');
+    await bar.waitFor({ timeout: 5000 });
+    ok(/Merekam 1\.1\.1/.test(await bar.innerText()), 'isi bar: ' + await bar.innerText());
+    same(await bar.evaluate((e) => [getComputedStyle(e).position, getComputedStyle(e).backgroundColor]), ['fixed', 'rgb(10, 74, 56)'], 'gaya bar');
+    await page.click('#a'); await page.waitForTimeout(300); await page.click('#tg'); await page.locator('#pl .it.last', { hasText: 'Lihat' }).waitFor({ timeout: 3000 });
+    if (process.env.UI_OUT) await page.screenshot({ path: path.join(process.env.UI_OUT, 'bar-ketat.png') });
+    await page.click('#b-sec'); await page.fill('#sec-in', 'Bagian <b>baru</b>'); await page.click('#sec-ok'); await page.locator('#pl .sec', { hasText: 'a. Bagian <b>baru</b>' }).waitFor({ timeout: 3000 });
+    await page.waitForTimeout(600); await page.click('#b-pause'); await page.locator('#br.paused').waitFor({ timeout: 3000 }); ok(rec.paused, 'jeda harus sampai ke aplikasi');
+    await page.evaluate(() => document.getElementById('__langkah_badge').remove()); await bar.waitFor({ timeout: 4000 });
+    await page.waitForTimeout(600); await page.click('#b-stop'); await page.waitForTimeout(200); ok(stop === 1, 'Selesai harus sampai ke aplikasi');
+    const isi = db.listSteps(id); same(isi.filter((x) => x.type === 'click').map((x) => x.label), ['Lihat'], 'klik di bar tidak ikut terekam');
+    await rec.stop(); db.finishRecording(id); const rp = await putar({ rec: id }); ok(rp.ok, 'putar ulang di situs ketat gagal: ' + rp.error);
+  } finally { await rec.stop(); await s.close(); }
+});
+
 // ---------------------------------------------------------------- 20
 tes(20, 'versi Node.js di README sesuai kebutuhan Electron', () => {
   const butuh = require('electron/package.json').engines.node.match(/(\d+)\.(\d+)/).slice(1).map(Number);

@@ -16,6 +16,7 @@ async function server(pages) {
       const o = typeof out === 'string' ? { html: out } : out;
       const h = { 'Content-Type': 'text/html; charset=utf-8' };
       if (o.cookie) h['Set-Cookie'] = o.cookie;
+      if (o.csp) h['Content-Security-Policy'] = o.csp;
       if (o.redirect) { res.writeHead(302, { ...h, Location: o.redirect }); res.end(); return; }
       res.writeHead(200, h);
       res.end(`<!DOCTYPE html><meta charset="utf-8"><title>${o.title || 'Uji'}</title><script>const hit=(n)=>fetch('/api/'+n,{method:'POST'});</script>${o.html}`);

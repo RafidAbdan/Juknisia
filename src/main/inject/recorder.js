@@ -164,7 +164,12 @@ module.exports = String.raw`
   const mem = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem('__jk_' + k)); sessionStorage.setItem('__jk_' + k, JSON.stringify(v)); } catch (_) { return null; } };
   let collapsed = mem('collapsed'); if (collapsed === null) collapsed = true;
   const pos = mem('pos') || {};
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const h = (tag, attrs, ...isi) => {
+    const el = document.createElement(tag);
+    for (const k of Object.keys(attrs)) el.setAttribute(k, attrs[k]);
+    el.append(...isi.filter((x) => x !== false && x != null));
+    return el;
+  };
   const CSS = ':host{all:initial}*{box-sizing:border-box;font-family:Inter,"Segoe UI",system-ui,sans-serif}' +
     '.bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:#0A4A38;color:#fff;border-radius:18px;padding:10px 10px 10px 20px;box-shadow:0 12px 30px rgba(16,24,40,.35);z-index:2147483647}' +
     '.dot{width:12px;height:12px;border-radius:50%;background:#E5484D;animation:b 1.2s infinite;flex:none}.paused .dot{background:#F5A524;animation:none}@keyframes b{50%{opacity:.3}}' +
@@ -173,7 +178,7 @@ module.exports = String.raw`
     'input{height:38px;border-radius:12px;border:0;padding:0 12px;font-size:13px;width:230px;outline:none;color:#101828}' +
     '.warn{position:fixed;left:50%;top:14px;transform:translateX(-50%);max-width:560px;background:#FFF4DF;color:#8A5300;border:1px solid #F5A524;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.45;display:flex;gap:12px;align-items:center;z-index:2147483647}.warn button{height:30px;padding:0 12px;flex:none}' +
     '.panel{position:fixed;right:18px;bottom:90px;width:330px;max-height:min(44vh,420px);display:flex;flex-direction:column;background:#fff;border:1px solid #EAECF0;border-radius:14px;box-shadow:0 10px 28px rgba(16,24,40,.18);z-index:2147483646;color:#101828;overflow:hidden}' +
-    '.ph{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #EAECF0;font-size:13px;font-weight:700;cursor:grab;user-select:none}.who{cursor:grab;user-select:none}.grip{color:#98A2B3;margin-right:6px;font-size:12px}.ph span{color:#667085}' +
+    '.ph{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #EAECF0;font-size:13px;font-weight:700;cursor:grab;user-select:none}.who{cursor:grab;user-select:none}.grip{color:#98A2B3;margin-right:6px;font-size:12px}.ph span{color:#667085}.ph .jd{color:#101828}' +
     '.pl{overflow:auto;padding:6px 10px 10px}.it{display:flex;gap:10px;align-items:flex-start;padding:6px 4px;font-size:12.5px}.n{width:20px;height:20px;border-radius:50%;border:1px solid #D0D5DD;display:grid;place-items:center;font-size:10px;color:#667085;flex:none}' +
     '.it.last{font-weight:600}.it.last .n{background:#2FC98C;border-color:#2FC98C;color:#0A4A38}.sec{background:#E3F8EE;color:#0A4A38;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:6px;margin:4px 0}.emp{color:#98A2B3;font-size:12px;padding:10px 6px}';
   function desc(s) {
@@ -192,16 +197,23 @@ module.exports = String.raw`
     if (!root || !ST) return;
     const steps = ST.steps || []; let k = 0; let sec = 0; let lastIdx = -1;
     steps.forEach((s, i) => { if (s.type !== 'section') lastIdx = i; });
+    // Semua elemen dibuat lewat createElement, bukan innerHTML: banyak situs (Google, YouTube, dll.)
+    // melarang innerHTML dan tag <style> lewat aturan keamanannya, sehingga bar ini dulu tidak muncul di sana.
     const items = steps.map((s, i) => s.type === 'section'
-      ? '<div class="sec">' + 'abcdefghijklmnopqrstuvwxyz'[sec++] + '. ' + esc(s.section_title) + '</div>'
-      : '<div class="it' + (i === lastIdx ? ' last' : '') + '"><span class="n">' + (++k) + '</span><span>' + esc(desc(s)) + '</span></div>').join('');
-    root.innerHTML = '<style>' + CSS + '</style>' +
-      (ST.iframe && !tutupWarn ? '<div class="warn"><span>Bagian halaman ini ada di dalam iframe, jadi klik di sana tidak ikut terekam. Tambahkan nanti lewat “+ Langkah manual” di editor.</span><button id="w-x">Mengerti</button></div>' : '') +
-      '<div class="panel" id="pn"><div class="ph" id="tg"><span style="color:#101828"><span class="grip">⠿</span>Langkah terekam</span><span>' + k + (collapsed ? ' ▴' : ' ▾') + '</span></div>' +
-      (collapsed ? '' : '<div class="pl" id="pl">' + (items || '<div class="emp">Belum ada langkah. Mulai klik di halaman ini.</div>') + '</div>') + '</div>' +
-      '<div class="bar' + (ST.paused ? ' paused' : '') + '" id="br"><span class="dot"></span><div class="who" id="who" title="Seret untuk memindahkan"><b>' + (ST.paused ? 'Jeda ' : 'Merekam ') + esc(ST.number) + '</b><span>' + esc(ST.title) + ' · <span id="clk">00:00</span></span></div>' +
-      (adding ? '<input id="sec-in" placeholder="Judul bagian, mis. Tools Manual Adjustment"><button id="sec-ok">Tambah</button><button id="sec-x">Batal</button>'
-        : '<button id="b-sec">+ Bagian baru</button><button id="b-pause">' + (ST.paused ? 'Lanjut' : 'Jeda') + '</button><button class="go" id="b-stop">Selesai</button>') + '</div>';
+      ? h('div', { class: 'sec' }, 'abcdefghijklmnopqrstuvwxyz'[sec++ % 26] + '. ' + s.section_title)
+      : h('div', { class: 'it' + (i === lastIdx ? ' last' : '') }, h('span', { class: 'n' }, String(++k)), h('span', {}, desc(s))));
+    root.replaceChildren(...[
+      ST.iframe && !tutupWarn && h('div', { class: 'warn' }, h('span', {}, 'Bagian halaman ini ada di dalam iframe, jadi klik di sana tidak ikut terekam. Tambahkan nanti lewat “Tambah manual” di editor.'), h('button', { id: 'w-x' }, 'Mengerti')),
+      h('div', { class: 'panel', id: 'pn' },
+        h('div', { class: 'ph', id: 'tg' }, h('span', { class: 'jd' }, h('span', { class: 'grip' }, '⠿'), 'Langkah terekam'), h('span', {}, k + (collapsed ? ' ▴' : ' ▾'))),
+        !collapsed && h('div', { class: 'pl', id: 'pl' }, ...(items.length ? items : [h('div', { class: 'emp' }, 'Belum ada langkah. Mulai klik di halaman ini.')]))),
+      h('div', { class: 'bar' + (ST.paused ? ' paused' : ''), id: 'br' },
+        h('span', { class: 'dot' }),
+        h('div', { class: 'who', id: 'who', title: 'Seret untuk memindahkan' }, h('b', {}, (ST.paused ? 'Jeda ' : 'Merekam ') + ST.number), h('span', {}, ST.title + ' · ', h('span', { id: 'clk' }, '00:00'))),
+        ...(adding
+          ? [h('input', { id: 'sec-in', placeholder: 'Judul bagian, mis. Tools Manual Adjustment' }), h('button', { id: 'sec-ok' }, 'Tambah'), h('button', { id: 'sec-x' }, 'Batal')]
+          : [h('button', { id: 'b-sec' }, '+ Bagian baru'), h('button', { id: 'b-pause' }, ST.paused ? 'Lanjut' : 'Jeda'), h('button', { class: 'go', id: 'b-stop' }, 'Selesai')]))
+    ].filter(Boolean));
     const $ = (id) => root.getElementById(id);
     // geser panel/bar; klik tanpa geser pada judul panel = buka/tutup
     const place = () => {
@@ -253,10 +265,12 @@ module.exports = String.raw`
     host.id = '__langkah_badge';
     document.documentElement.appendChild(host);
     root = host.attachShadow({ mode: 'open' });
+    const gaya = new CSSStyleSheet(); gaya.replaceSync(CSS); root.adoptedStyleSheets = [gaya];
     // jangan sampai event dari kontrol ikut dianggap aksi di halaman
     ['click', 'change', 'input', 'keydown', 'mousedown'].forEach((t) => host.addEventListener(t, (e) => e.stopPropagation()));
     ctl({ type: 'state' }).then((st) => { if (st) { ST = st; draw(false); } });
-    timer = setInterval(clock, 1000);
+    // beberapa situs membuang elemen asing saat halamannya digambar ulang: pasang lagi kalau hilang
+    timer = setInterval(() => { if (!host.isConnected && document.documentElement) document.documentElement.appendChild(host); clock(); }, 1000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();

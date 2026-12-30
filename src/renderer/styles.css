@@ -299,7 +299,7 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
   .app { grid-template-columns: 200px minmax(0, 1fr); } #view { padding: 24px 24px 28px; }
   .set, .lain, .exp, .pf { grid-template-columns: minmax(0, 1fr); } .exp > .contoh { display: none; } .pf .contoh { border-radius: 0 0 14px 14px; } .pf .hal { max-width: 380px; min-height: 0; }
   .book-grid { grid-template-columns: minmax(0, 1fr) 264px; gap: 14px; } .rec-grid { grid-template-columns: minmax(0, 1fr) 280px; }
-  .sb { flex-wrap: wrap; gap: 8px 14px; } .sb .t { flex: 1 0 calc(100% - 110px); } .sb .w { width: auto; margin-right: 6px; } .sb .w:not(.sisa) { margin-left: 78px; } .sb .btn { margin-left: auto; }
+  .tips { grid-template-columns: minmax(0, 1fr); gap: 8px; } .sb { flex-wrap: wrap; gap: 8px 14px; } .sb .t { flex: 1 0 calc(100% - 110px); } .sb .w { width: auto; margin-right: 6px; } .sb .w:not(.sisa) { margin-left: 78px; } .sb .btn { margin-left: auto; }
   .ed { grid-template-columns: 210px minmax(0, 1fr) 270px; } .ed-tengah { padding: 16px; } .ed-kanan { padding: 16px 14px; } .bar { padding: 12px 16px; gap: 10px; }
   .tools svg { display: none; } .tools .x svg { display: block; }
   .baru-p { padding: 28px 24px; } .hero > div { max-width: calc(100% - 180px); }
